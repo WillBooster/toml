@@ -51,8 +51,6 @@ export class Editor {
   }
 
   /** `comments` are written after the elements of `data`, which must then be an array. */
-  // code-gauge-allow functionCognitiveComplexity -- One branch per pair of the current and the new kind of value; splitting them would hide their order.
-  // code-gauge-allow functionNcss -- One branch per pair of the current and the new kind of value; splitting them would hide their order.
   set(path: TomlPath, data: Data, comments?: Comments): void {
     const location = locate(this.tree, path);
     const { node } = location;
@@ -174,8 +172,6 @@ export class Editor {
     }
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- One branch per kind of parent; splitting them would hide their order.
-  // code-gauge-allow functionNcss -- One branch per kind of parent; splitting them would hide their order.
   #insert(path: TomlPath, { node: parent, depth, dottedKeys }: Location, data: Data, comments?: Comments): void {
     const parentPath = path.slice(0, depth);
     const rest = path.slice(depth);
