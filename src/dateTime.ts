@@ -23,13 +23,13 @@ export class TomlDateTime {
       (year ?? hour) !== undefined &&
       (separator !== undefined) === (year !== undefined && hour !== undefined) &&
       (zone === undefined || year !== undefined);
+    const date = year === undefined ? '' : `${year}-${month}-${day}`;
     const hasValidNumbers =
       (year === undefined || isDate(Number(year), Number(month), Number(day))) &&
-      (isTime(hour, minute, second) || isLeapSecond(hour, minute, second, zone)) &&
-      isTime(zoneHour, zoneMinute);
+      isTime(zoneHour, zoneMinute) &&
+      (isTime(hour, minute, second) || isLeapSecond(date, hour, minute, second, zone));
     if (!hasValidParts || !hasValidNumbers) throw new RangeError(`Invalid date-time ${JSON.stringify(text)}`);
 
-    const date = year === undefined ? '' : `${year}-${month}-${day}`;
     const time = hour === undefined ? '' : `${hour}:${minute}:${second}${fraction}${zone?.toUpperCase() ?? ''}`;
     this.text = date && time ? `${date}T${time}` : date + time;
     if (!time) this.kind = 'local-date';
@@ -51,13 +51,14 @@ function isTime(hour = '00', minute = '00', second = '00'): boolean {
   return Number(hour) < 24 && Number(minute) < 60 && Number(second) < 60;
 }
 
-/** Leap seconds come directly before midnight in UTC, so that they need an offset. */
-function isLeapSecond(hour = '', minute = '', second = '', zone?: string): boolean {
+/**
+ * Tells whether a second of 60 is at the end of a month in UTC, the only place for leap seconds. A list of the actual
+ * leap seconds would reject future ones.
+ */
+function isLeapSecond(date: string, hour = '', minute = '', second = '', zone?: string): boolean {
   if (second !== '60' || zone === undefined || !isTime(hour, minute)) return false;
-  const [zoneHour = 0, zoneMinute = 0] = zone.slice(1).split(':').map(Number);
-  const offset = (zoneHour * 60 + zoneMinute) * (zone.startsWith('-') ? -1 : 1);
-  const utcMinute = Number(hour) * 60 + Number(minute) - offset;
-  return (utcMinute + 1) % (24 * 60) === 0;
+  const nextMinute = new Date(Date.parse(`${date}T${hour}:${minute}:00${zone.toUpperCase()}`) + 60_000);
+  return /-01T00:00:00/.test(nextMinute.toISOString());
 }
 
 function isDate(year: number, month: number, day: number): boolean {

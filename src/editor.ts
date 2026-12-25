@@ -35,8 +35,8 @@ interface Match {
   previous?: Match;
 }
 
-/** How far the position of an item among those equal to it can shift for the item to be matched. */
-const MAX_SHIFT = 100;
+/** Limits the time for finding equal items, without an effect on lists of up to about 1000 items. */
+const MAX_COMPARISONS = 1_000_000;
 
 interface Patch {
   start: number;
@@ -386,25 +386,26 @@ function keepItems(items: readonly unknown[]): { from: number }[] {
   return items.map((_, from) => ({ from }));
 }
 
-/** Finds for each new item an equal current one that no other new item uses, and changes their order only if needed. */
+/**
+ * Finds for each new item an equal current one that no other new item uses. Among equal items, those at an unchanged
+ * index come first if the length is the same, and those in an unchanged order otherwise.
+ */
 function matchItems(oldContents: readonly string[], newContents: readonly string[]): (number | undefined)[] {
-  const sources = matchInOrder(oldContents, newContents);
+  const sources =
+    oldContents.length === newContents.length
+      ? newContents.map((content, index) => (content === oldContents[index] ? index : undefined))
+      : matchInOrder(oldContents, newContents);
   const used = new Set(sources);
   const candidates = groupByContent(oldContents);
-  for (const [content, group] of candidates)
-    candidates.set(
-      content,
-      group.filter((source) => !used.has(source))
-    );
+  for (const [content, group] of candidates) {
+    const unused = group.filter((source) => !used.has(source));
+    candidates.set(content, unused);
+  }
   return sources.map((source, index) => source ?? candidates.get(newContents[index] as string)?.pop());
 }
 
-/**
- * Finds equal current items for as many new items as possible without changing the order of either. Among more than
- * `MAX_SHIFT` equal items, it can miss some.
- */
+/** Finds equal current items for as many new items as possible without changing the order of either. */
 function matchInOrder(oldContents: readonly string[], newContents: readonly string[]): (number | undefined)[] {
-  const unmoved = newContents.map((content, index) => (content === oldContents[index] ? index : undefined));
   const sources = Array.from<number | undefined>({ length: newContents.length });
   let start = 0;
   while (start < sources.length && oldContents[start] === newContents[start]) sources[start] = start++;
@@ -414,6 +415,7 @@ function matchInOrder(oldContents: readonly string[], newContents: readonly stri
   }
 
   const candidates = groupByContent(oldContents.slice(start, oldEnd));
+  const maxShift = Math.ceil(MAX_COMPARISONS / newContents.length);
   // How many new items with the same content came before.
   const ranks = new Map<string, number>();
   // For each length, the matches of that length that end at the lowest current index.
@@ -422,17 +424,22 @@ function matchInOrder(oldContents: readonly string[], newContents: readonly stri
     const group = candidates.get(content) ?? [];
     const rank = ranks.get(content) ?? 0;
     ranks.set(content, rank + 1);
-    // Trying all pairs of equal items would take quadratic time.
     const center = group.length - 1 - rank;
-    for (const source of group.slice(Math.max(center - MAX_SHIFT, 0), Math.max(center + MAX_SHIFT + 1, 0))) {
+    for (const source of group.slice(Math.max(center - maxShift, 0), Math.max(center + maxShift + 1, 0))) {
       const length = countMatchesBefore(matches, source);
       matches[length] = { index, previous: matches[length - 1], source };
     }
   }
-  for (let match = matches.at(-1); match; match = match.previous) sources[start + match.index] = start + match.source;
-  const [unmovedCount, count] = [unmoved, sources].map((list) => list.filter((source) => source !== undefined).length);
-  // Equal items that stay need no change to the items between them.
-  return oldContents.length === newContents.length && unmovedCount === count ? unmoved : sources;
+  let next = oldEnd;
+  for (let match = matches.at(-1); match; match = match.previous) {
+    const index = start + match.index;
+    const previous = start + (match.previous?.source ?? -1);
+    // Of equal items, prefer the one at an unchanged index.
+    const stays = previous < index && index < next && oldContents[index] === newContents[index];
+    next = stays ? index : start + match.source;
+    sources[index] = next;
+  }
+  return sources;
 }
 
 /** Counts the matches with a lower source, which come first. */

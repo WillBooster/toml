@@ -125,6 +125,9 @@ A comment belongs to a key, table, or element if it is on the same line, or on t
 when neighbors change, and is deleted with it. Deleting the last key of a table that has no header, such as `a` in
 `a.b = 1`, deletes the table too, and so does deleting the last table of an array of tables.
 
+Equal elements cannot be told apart. An array of the same length keeps those at unchanged indices, and other edits keep
+their order. If the comments of equal elements matter, change single elements by their indices.
+
 Replacing a single item works in every array and inline table. Adding, moving, or deleting items, and setting comments,
 throws `TypeError` unless the brackets and all items are on one line, or the opening bracket, each item with its comma,
 and the closing bracket are on lines of their own.
