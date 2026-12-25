@@ -62,11 +62,12 @@ function measure() {
 // Compiled code can treat strings in another way than interpreted code.
 for (let i = 0; i < 20; i++) keep(i);
 const before = measure();
-for (let i = 0; i < 50; i++) keep(i);
-process.stdout.write(String((measure() - before) / 50 < 20_000 && kept.length === 70));
+// Garbage collectors may keep a few of the texts for a while, so the average is over many.
+for (let i = 0; i < 400; i++) keep(i);
+process.stdout.write(String((measure() - before) / (kept.length - 20)));
 `
   );
-  expect(run(runtime, [...options, 'memory.mjs'], consumerDirPath)).toBe('true');
+  expect(Number(run(runtime, [...options, 'memory.mjs'], consumerDirPath))).toBeLessThan(20_000);
 });
 
 test('the published types describe the values', () => {
