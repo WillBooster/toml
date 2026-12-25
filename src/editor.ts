@@ -160,15 +160,24 @@ export class Editor {
   #setTableArray(path: TomlPath, node: TableArrayNode, data: readonly TableData[]): void {
     const current = node.items.map((item) => nodeToData(item.node));
     // From the end, so that the indices of the tables still to be changed stay valid.
-    const sources = matchItems(current.map(canonicalize), data.map(canonicalize), true, (start, end) =>
+    const contents = current.map(canonicalize);
+    const newContents = data.map(canonicalize);
+    const sources = matchItems(contents, newContents, true, (start, end) =>
       getSectionsUnder(this.tree, path).some((section) => {
         const index = section.path[path.length] as number;
         return index >= start && index < end && hasComment(this.tree, section.leadStart, getContentEnd(section));
       })
     );
+    const keptItems = new Set(sources);
+    const removedContents = new Set(contents.filter((_, index) => !keptItems.has(index)));
+    const movedContents = new Set(
+      newContents.filter((content, i) => sources[i] === undefined && removedContents.has(content))
+    );
     for (const { oldStart, oldEnd, newStart, newEnd } of listGaps(sources, current.length).toReversed()) {
       const newTables = data.slice(newStart, newEnd);
-      if (newTables.length === oldEnd - oldStart) {
+      const changedContents = [...contents.slice(oldStart, oldEnd), ...newContents.slice(newStart, newEnd)];
+      // Replacing a table by a moved one, or a moved one by another, would give it the comments of the wrong table.
+      if (newTables.length === oldEnd - oldStart && !changedContents.some((content) => movedContents.has(content))) {
         for (const [index, table] of newTables.entries()) this.set([...path, oldStart + index], table);
       } else {
         // Inserting comes first because deleting the last table deletes the array, whose place would be lost.

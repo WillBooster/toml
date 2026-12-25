@@ -4,9 +4,10 @@ interface Match {
   index: number;
 }
 
-/** A match that ends the longest sequence of matches found in the order of both lists. */
+/** A match that ends the heaviest sequence of matches in the order of both lists. */
 interface OrderedMatch extends Match {
   previous?: OrderedMatch;
+  weight: number;
 }
 
 /**
@@ -44,7 +45,8 @@ export function matchItems(
     if (index < start) return index;
     return index < newEnd ? undefined : index - newEnd + oldEnd;
   });
-  for (const { index, source } of keepsOrder ? findLongestInOrder(matches) : matches) sources[index] = source;
+  for (const { index, source } of keepsOrder ? findLongestInOrder(matches, oldContents.length) : matches)
+    sources[index] = source;
   return sources;
 }
 
@@ -63,19 +65,29 @@ function findChange(
   return { newEnd, oldEnd, start };
 }
 
-/** Finds the longest sequence of matches whose sources ascend. */
-function findLongestInOrder(matches: readonly Match[]): Match[] {
-  // For each length, the sequence of that length that ends at the lowest source.
-  const ends: OrderedMatch[] = [];
-  const sources: number[] = [];
+/** Finds the longest sequence of matches whose sources ascend, with the most matches at unchanged indices. */
+function findLongestInOrder(matches: readonly Match[], sourceCount: number): Match[] {
+  // A Fenwick tree of the heaviest sequences by the source at their end.
+  const tree: OrderedMatch[] = [];
+  let heaviest: OrderedMatch | undefined;
   for (const match of matches) {
-    const length = countBefore(sources, match.source);
-    sources[length] = match.source;
-    ends[length] = { ...match, previous: ends[length - 1] };
+    let previous: OrderedMatch | undefined;
+    for (let node = match.source; node > 0; node &= node - 1) previous = getHeavier(previous, tree[node]);
+    // All unchanged indices together weigh less than one more match.
+    const ownWeight = matches.length + 1 + Number(match.source === match.index);
+    const ordered = { ...match, previous, weight: (previous?.weight ?? 0) + ownWeight };
+    for (let node = match.source + 1; node <= sourceCount; node += node & -node) {
+      tree[node] = getHeavier(tree[node], ordered) as OrderedMatch;
+    }
+    heaviest = getHeavier(heaviest, ordered);
   }
   const result: Match[] = [];
-  for (let match = ends.at(-1); match; match = match.previous) result.push(match);
+  for (let match = heaviest; match; match = match.previous) result.push(match);
   return result;
+}
+
+function getHeavier(first: OrderedMatch | undefined, second: OrderedMatch | undefined): OrderedMatch | undefined {
+  return (second?.weight ?? 0) > (first?.weight ?? 0) ? second : first;
 }
 
 /** Counts the numbers in an ascending list that are lower than the limit. */
