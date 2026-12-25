@@ -35,6 +35,7 @@ npm install @willbooster/toml
 ```
 
 ```ts
+import type { TomlTable } from '@willbooster/toml';
 import { parse, parseDocument, stringify, TomlParseError } from '@willbooster/toml';
 
 parse('[tools]\nbun = "1.5.0"\n');
@@ -140,7 +141,7 @@ To keep the formatting as well, or the comments of repeated elements, use `parse
 | Method                                                      | Description                                                             |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `toString()`                                                | Returns the text. Without edits, it is exactly the input.               |
-| `toJS()`                                                    | Returns what `parse` returns for the text, including its comments.      |
+| `toJS()`                                                    | Returns the values that `parse` returns for the text, without comments. |
 | `has(key)`, `hasIn(path)`                                   | Tells whether there is a value.                                         |
 | `get(key)`, `getIn(path)`                                   | Returns a plain JavaScript value, or `undefined` if there is none.      |
 | `set(key, value, options?)`, `setIn(path, value, options?)` | Changes or adds a value. `setIn` creates the missing tables on the way. |

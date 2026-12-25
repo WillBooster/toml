@@ -3,7 +3,7 @@ import { isPlainObject, nodeToValue, toData } from './data.js';
 import type { Comments } from './editor.js';
 import { Editor } from './editor.js';
 import { locate } from './locate.js';
-import { parseTree, parseValues } from './parseTree.js';
+import { parseTree } from './parseTree.js';
 import type { TomlPath, Tree } from './tree.js';
 
 export interface SetOptions {
@@ -101,7 +101,7 @@ export class TomlDocument {
   }
 
   toJS(): TomlTable {
-    return parseValues(this.#text);
+    return nodeToValue(this.#tree.root) as TomlTable;
   }
 
   toString(): string {
