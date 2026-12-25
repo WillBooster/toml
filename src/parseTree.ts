@@ -383,16 +383,23 @@ class Parser extends Scanner {
     while (this.peek() !== CLOSING_BRACKET) {
       const above = this.#takeLead();
       const itemStart = this.position;
-      values.push(this.#parseValue(depth + 1));
+      const value = this.#parseValue(depth + 1);
       const itemEnd = this.position;
       const comma = this.#endItem(']', start);
-      if (this.#tree) items.push({ comma, end: itemEnd, node: this.#node, start: itemStart });
+      if (this.#tree) {
+        items.push({ comma, end: itemEnd, node: this.#node, start: itemStart });
+        continue;
+      }
+      values.push(value);
       this.#container = values;
       this.#key = values.length - 1;
       this.#attachComments(above);
     }
     this.#closeList(values);
-    if (this.#tree) this.#node = { end: this.position, items, kind: 'array', start };
+    if (this.#tree) {
+      this.#node = { end: this.position, items, kind: 'array', start };
+      return values;
+    }
     // Engines reserve space for many more elements while an array grows.
     const result = [...values];
     if (this.#hasComments) moveArrayComments(values, result);
