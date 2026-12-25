@@ -126,8 +126,8 @@ when neighbors change, and is deleted with it. Deleting the last key of a table 
 `a.b = 1`, deletes the table too, and so does deleting the last table of an array of tables.
 
 Equal elements cannot be told apart. An array of values that keeps its length keeps those at unchanged indices. Other
-arrays, and arrays of tables, keep the order of equal elements. If their comments matter, change single elements by their
-indices.
+arrays, and arrays of tables, keep the order of equal elements. If more than 1,000 elements are equal, setting the whole
+array can lose comments. If the comments of equal elements matter, change single elements by their indices.
 
 Replacing a single item works in every array and inline table. Adding, moving, or deleting items, and setting comments,
 throws `TypeError` unless the brackets and all items are on one line, or the opening bracket, each item with its comma,
