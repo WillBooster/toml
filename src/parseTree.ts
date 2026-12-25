@@ -31,14 +31,17 @@ const TIME_AFTER_SPACE = / \d{2}:[\w+\-.:]*/y;
 const BASIC_TEXT = /[^"\\\u0000-\u0008\n-\u001F\u007F]*/y;
 // oxlint-disable-next-line no-control-regex -- TOML forbids these characters.
 const LITERAL_TEXT = /[^'\u0000-\u0008\n-\u001F\u007F]*/y;
-const LINE_CONTINUATION = /\\[\t ]*\r?\n(?:[\t ]|\r?\n)*/y;
+const LINE_CONTINUATION = /\\[\t ]*\r?\n/y;
 const UNICODE_ESCAPE = /x[\dA-Fa-f]{2}|u[\dA-Fa-f]{4}|U[\dA-Fa-f]{8}/y;
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_TIME_START = /^(?:\d{4}-|\d{2}:)/;
-const DECIMAL_INTEGER = /^[+-]?(?:0|[1-9](?:_?\d)*)$/;
-const PREFIXED_INTEGER = /^0(?:x[\dA-Fa-f](?:_?[\dA-Fa-f])*|o[0-7](?:_?[0-7])*|b[01](?:_?[01])*)$/;
-const FLOAT = /^[+-]?(?:0|[1-9](?:_?\d)*)(?:\.\d(?:_?\d)*)?(?:[Ee][+-]?\d(?:_?\d)*)?$/;
+// Repeated groups would exhaust the stack of V8 on long numbers, so underscores are checked and removed first.
+const MISPLACED_UNDERSCORE = /(?<!\d)_|_(?!\d)/;
+const MISPLACED_HEX_UNDERSCORE = /(?<![\dA-Fa-f])_|_(?![\dA-Fa-f])/;
+const DECIMAL_INTEGER = /^[+-]?(?:0|[1-9]\d*)$/;
+const PREFIXED_INTEGER = /^0(?:x[\dA-Fa-f]+|o[0-7]+|b[01]+)$/;
+const FLOAT = /^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[Ee][+-]?\d+)?$/;
 const SPECIAL_FLOAT = /^([+-]?)(inf|nan)$/;
 
 const SIMPLE_ESCAPES = new Map([
@@ -312,7 +315,8 @@ class Parser {
         value += quote;
         this.#position++;
       } else if (this.#peek() === '\\') {
-        if (!this.#skip(LINE_CONTINUATION)) value += this.#parseEscape();
+        if (this.#skip(LINE_CONTINUATION)) this.#skipBlank();
+        else value += this.#parseEscape();
       } else {
         const newline = this.#match(NEWLINE);
         if (!newline) throw this.#createStringError(start);
@@ -326,6 +330,12 @@ class Parser {
       this.#position++;
     }
     return value;
+  }
+
+  #skipBlank(): void {
+    do {
+      this.#skip(WHITESPACE);
+    } while (this.#skip(NEWLINE));
   }
 
   #parseEscape(): string {
@@ -351,10 +361,12 @@ class Parser {
     const node = { end: this.#position, kind: 'scalar', start } as const;
 
     if (text === 'true' || text === 'false') return { ...node, isInteger: false, value: text === 'true' };
-    if (DECIMAL_INTEGER.test(text) || PREFIXED_INTEGER.test(text)) {
-      return { ...node, isInteger: true, value: this.#toInteger(text.replaceAll('_', ''), start) };
+    const misplacedUnderscore = text.startsWith('0x') ? MISPLACED_HEX_UNDERSCORE : MISPLACED_UNDERSCORE;
+    const digits = misplacedUnderscore.test(text) ? '' : text.replaceAll('_', '');
+    if (DECIMAL_INTEGER.test(digits) || PREFIXED_INTEGER.test(digits)) {
+      return { ...node, isInteger: true, value: this.#toInteger(digits, start) };
     }
-    if (FLOAT.test(text)) return { ...node, isInteger: false, value: Number(text.replaceAll('_', '')) };
+    if (FLOAT.test(digits)) return { ...node, isInteger: false, value: Number(digits) };
     const [, sign, name] = SPECIAL_FLOAT.exec(text) ?? [];
     if (name) {
       const value = name === 'nan' ? Number.NaN : Number(`${sign}Infinity`);
