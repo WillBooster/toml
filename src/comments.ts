@@ -31,6 +31,8 @@ export interface EntryComments {
   beside: string;
 }
 
+const NEGATIVE_ZERO = Symbol('-0');
+
 /** The values stay free of extra properties, so that they compare, copy, and serialize like any others. */
 const commentsByContainer = new WeakMap<object, ContainerComments>();
 
@@ -97,8 +99,9 @@ function findPlaces(
   const isUnchanged =
     items.length === oldItems?.length && items.every((item, index) => Object.is(item, oldItems[index]));
   if (!oldItems || isUnchanged) return undefined;
-  const [oldIndices, indices] = [mapUniqueItems(oldItems), mapUniqueItems(items)];
-  return oldItems.map((item, index) => [index, oldIndices.get(item) === undefined ? undefined : indices.get(item)]);
+  const identities = oldItems.map(toIdentity);
+  const [oldIndices, indices] = [mapUniqueItems(identities), mapUniqueItems(items.map(toIdentity))];
+  return identities.map((item, index) => [index, oldIndices.get(item) === undefined ? undefined : indices.get(item)]);
 }
 
 /** Maps each item to its index, or to `undefined` if it repeats. */
@@ -106,6 +109,11 @@ function mapUniqueItems(items: readonly unknown[]): Map<unknown, number | undefi
   const indices = new Map<unknown, number | undefined>();
   for (const [index, item] of items.entries()) indices.set(item, indices.has(item) ? undefined : index);
   return indices;
+}
+
+/** Tells the zeros of both signs apart, which a map does not, although TOML does. */
+function toIdentity(item: unknown): unknown {
+  return Object.is(item, -0) ? NEGATIVE_ZERO : item;
 }
 
 /** Joins comment lines without doubling a blank line between them. */

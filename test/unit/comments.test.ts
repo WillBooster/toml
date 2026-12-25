@@ -105,6 +105,12 @@ describe('changes in place', () => {
       '[t]\na = 1 # 1\n# 2\n',
       '[t]\na = 1 # 1\nb = 2\n# 2\n',
     ],
+    [
+      'a zero of the other sign is another element',
+      negateA,
+      'a = [\n  0, # 1\n  2, # 2\n]\n',
+      'a = [\n  -0.0,\n  2, # 2\n]\n',
+    ],
     ['moved elements take their comments along', reverseA, 'a = [\n  1, # 1\n  2,\n]\n', 'a = [\n  2,\n  1, # 1\n]\n'],
     [
       'elements that repeat lose their comments',
@@ -131,8 +137,14 @@ test('values have no trace of their comments, and copies lose them', () => {
   expect(Reflect.ownKeys(table)).toEqual(Reflect.ownKeys(plain));
   expect(table).toStrictEqual(plain);
   expect(stringify(structuredClone(table))).toBe(stringify(plain));
-  expect(stringify({ ...table } as TomlTable)).not.toContain('# About the name.');
+  const written = stringify({ ...table });
+  expect(written).not.toContain('# About the name.');
+  expect(written).toContain('# Behind the bracket.');
 });
+
+function negateA(table: TomlTable): void {
+  (table.a as TomlValue[])[0] = -0;
+}
 
 function reverseA(table: TomlTable): void {
   (table.a as TomlValue[]).reverse();

@@ -26,7 +26,7 @@ export interface StringifyOptions {
 
 /**
  * Parses TOML 1.1, which includes TOML 1.0. A leading byte order mark is ignored. `stringify` writes the comments of the
- * text back as long as the returned objects and arrays are changed in place instead of copied.
+ * text back as long as the returned objects and arrays are changed in place, because copies of them have none of their own.
  *
  * @throws {TomlParseError} if the input is malformed.
  */

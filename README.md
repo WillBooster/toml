@@ -118,8 +118,9 @@ stringify(config);
 ```
 
 - The values are the same as without comments: they get no extra properties. The comments belong to the very objects and
-  arrays that `parse` returned, so a copy such as `{ ...config }` or `structuredClone(config)` has none, and neither has
-  an object or array that replaces another one. Change the values in place to keep comments.
+  arrays that `parse` returned. A copy has none of its own: `structuredClone(config)` loses all comments, and
+  `{ ...config }` loses those of the root table, while the tables and arrays inside keep theirs. Change the values in
+  place to keep comments.
 - A comment belongs to a key, table, or element if it is on the same line, or on the lines directly above. It stays there
   when the value of the key changes, and is deleted with the key.
 - A comment with a blank line below it stays when what follows is deleted, and moves to the next key or element, or to
