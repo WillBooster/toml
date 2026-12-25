@@ -4,6 +4,7 @@ import type { FormatStyle } from './format.js';
 import { formatKeys, formatTable, formatValue, isTableArray } from './format.js';
 import type { ListEntry } from './list.js';
 import { getChunkStart, getLineIndent, rewriteList } from './list.js';
+import type { Source } from './match.js';
 import { countBefore, matchItems } from './match.js';
 import { getChild, getContentStart, parseTree } from './parseTree.js';
 import type {
@@ -101,7 +102,7 @@ export class Editor {
     }
     const blocks = [
       ...(body?.statements.filter((statement) => startsWithKeys(statement, deletedKeys)) ?? []),
-      ...getSectionsUnder(this.tree, path).flatMap((section) => [section, ...section.statements]),
+      ...getBlocksUnder(this.tree, path),
     ];
     this.#deleteLines(
       blocks.map(({ leadStart, lineEnd }) => ({ end: skipLine(this.text, lineEnd), start: leadStart }))
@@ -122,10 +123,11 @@ export class Editor {
     const current = node.items.map((item) => nodeToData(item.node));
     const contents = current.map(canonicalize);
     const newContents = data.map(canonicalize);
-    const sources = matchItems(contents, newContents, false, (start, end) =>
+    const sources = matchItems(contents, newContents, (start, end) =>
       hasComment(this.tree, getChunkStart(this.text, node, start), getChunkStart(this.text, node, end))
     );
-    const entries = sources.map((from, index): ListEntry => {
+    const entries = sources.map((source, index): ListEntry => {
+      const from = source?.index;
       const entry: ListEntry = { comment: comments?.[index], from };
       if (from !== undefined && contents[from] === newContents[index]) return entry;
       const value = data[index] as Data;
@@ -155,7 +157,7 @@ export class Editor {
   #setTableArray(path: TomlPath, node: TableArrayNode, data: readonly TableData[]): void {
     const contents = node.items.map((item) => canonicalize(nodeToData(item.node)));
     const newContents = data.map(canonicalize);
-    const sources = matchItems(contents, newContents, true, (start, end) =>
+    const sources = matchItems(contents, newContents, (start, end) =>
       getSectionsUnder(this.tree, path).some((section) => {
         const index = section.path[path.length] as number;
         return index >= start && index < end && hasComment(this.tree, section.leadStart, getContentEnd(section));
@@ -164,25 +166,30 @@ export class Editor {
     const deleteTables = (start: number, end: number): void => {
       for (let index = end - 1; index >= start; index--) this.delete([...path, index]);
     };
+    const texts = data.map((table, index) => {
+      const source = sources[index];
+      if (!source) return formatTable(table, getHeaderKeys(path), this.#style, true);
+      return source.isMoved ? this.#copyLines(getBlocksUnder(this.tree, [...path, source.index])) : undefined;
+    });
     // From the end, so that the indices of the tables still to be changed stay valid. Tables are inserted before those
     // around them are deleted because deleting the last table deletes the array, whose place would be lost.
     let end = contents.length;
     for (const [index, table] of [...data.entries()].toReversed()) {
-      const source = sources[index];
-      if (source === undefined) {
-        this.#insertTable(path, end, table);
-      } else {
+      const text = texts[index];
+      if (text === undefined) {
+        const source = (sources[index] as Source).index;
         deleteTables(source + 1, end);
         if (contents[source] !== newContents[index]) this.set([...path, source], table);
         end = source;
+      } else {
+        this.#insertTable(path, end, text);
       }
     }
     deleteTables(0, end);
   }
 
   /** Inserts a `[[table]]` before the one at the index, or after the last one. */
-  #insertTable(arrayPath: TomlPath, index: number, data: TableData): void {
-    const text = formatTable(data, getHeaderKeys(arrayPath), this.#style, true);
+  #insertTable(arrayPath: TomlPath, index: number, text: string): void {
     if (index > 0) {
       this.#insertSectionAfter([...arrayPath, index - 1], text);
     } else {
@@ -211,9 +218,17 @@ export class Editor {
       const format = (indent: string): string => this.#formatNested(rest.slice(1), data, indent);
       this.#rewriteList(parent, [...keepItems(parent.items), { format }]);
     } else if (rest.length === 1 && data instanceof Map) {
-      this.#insertTable(parentPath, parent.items.length, data);
+      this.#insertTable(
+        parentPath,
+        parent.items.length,
+        formatTable(data, getHeaderKeys(parentPath), this.#style, true)
+      );
     } else if (typeof rest[1] === 'string') {
-      this.#insertTable(parentPath, parent.items.length, new Map());
+      this.#insertTable(
+        parentPath,
+        parent.items.length,
+        formatTable(new Map(), getHeaderKeys(parentPath), this.#style, true)
+      );
       this.set(path, data, comments);
       return;
     } else {
@@ -306,6 +321,16 @@ export class Editor {
     this.#apply([{ end: node.end, start: node.start, text }]);
   }
 
+  /** Returns the text of the blocks, with a blank line where something else lies between them. */
+  #copyLines(blocks: readonly (Section | Statement)[]): string {
+    const lines = blocks.map(({ leadStart, lineEnd }, index) => {
+      const previous = blocks[index - 1];
+      const isApart = previous && leadStart > skipLine(this.text, previous.lineEnd);
+      return (isApart ? this.#style.eol : '') + this.text.slice(leadStart, lineEnd) + this.#style.eol;
+    });
+    return lines.join('');
+  }
+
   /** Deletes ranges of whole lines without leaving two blank lines where there was one on both sides. */
   #deleteLines(ranges: readonly { start: number; end: number }[]): void {
     const merged: Patch[] = [];
@@ -366,6 +391,11 @@ function getBody(table: TableNode): Section | InlineTableNode | undefined {
 
 function getSectionsUnder(tree: Tree, path: TomlPath): Section[] {
   return tree.sections.filter((section) => path.every((key, i) => section.path[i] === key));
+}
+
+/** Lists the headers and `key = value` pairs under the path. */
+function getBlocksUnder(tree: Tree, path: TomlPath): (Section | Statement)[] {
+  return getSectionsUnder(tree, path).flatMap((section) => [section, ...section.statements]);
 }
 
 function hasComment({ comments }: Tree, start: number, end: number): boolean {

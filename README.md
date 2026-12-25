@@ -116,8 +116,7 @@ changes nothing:
   key, a table gets a header instead.
 - Equal elements of an array keep their text and comments, even when they move, unless their value repeats. Between two
   that stay in order, if as many other elements are added as removed, the new ones replace the old ones in place.
-  Otherwise, the old ones are deleted and the new ones inserted. This holds for arrays of tables too, except that tables
-  that move are written again.
+  Otherwise, the old ones are deleted and the new ones inserted. This holds for arrays of tables too.
 - The length of an array as the last index appends an element. An element of an array of tables can only be a table: set
   the whole array to write other values, which deletes the comments in its tables.
 - New text follows the indentation around it and uses the kind of line break (LF or CRLF) that the file uses first.

@@ -1,3 +1,10 @@
+/** The current item that a new one keeps or replaces. */
+export interface Source {
+  index: number;
+  /** Whether the item is kept, but not in order with the others. */
+  isMoved: boolean;
+}
+
 /** A pair of a current and a new item. */
 interface Match {
   source: number;
@@ -20,18 +27,16 @@ interface OrderedMatch extends Match {
 /**
  * Finds for each new item the current one that it keeps or replaces, which no other new item uses. Equal items are kept.
  * Those that repeat are found only at the unchanged ends and at unchanged indices. Between items that are kept in order,
- * the other new items replace the other current ones if there are as many of them. `keepsOrder` prevents that items move:
- * an item that would is not found. `hasComments` tells whether a range of the current items contains comments.
+ * the other new items replace the other current ones if there are as many of them. `hasComments` tells whether a range of
+ * the current items contains comments.
  *
  * @throws {TypeError} if a changed part with comments has an item that is still in the new list and that repeats in either list.
  */
-// code-gauge-allow functionCognitiveComplexity -- The refusal and the pairing share the same few lists.
 export function matchItems(
   oldContents: readonly string[],
   newContents: readonly string[],
-  keepsOrder: boolean,
   hasComments: (start: number, end: number) => boolean
-): (number | undefined)[] {
+): (Source | undefined)[] {
   const { newEnd, oldEnd, start } = findChange(oldContents, newContents);
   const [oldGroups, newGroups] = [groupByContent(oldContents), groupByContent(newContents)];
   const isUnique = (content: string): boolean =>
@@ -49,14 +54,15 @@ export function matchItems(
     if (isUnique(content)) matches.push({ index, source: oldGroups.get(content)?.[0] as number });
     else if (oldEnd === newEnd && oldContents[index] === content) matches.push({ index, source: index });
   }
-  const sources = newContents.map((_, index) => {
-    if (index < start) return index;
-    return index < newEnd ? undefined : index - newEnd + oldEnd;
+  const sources = newContents.map((_, index): Source | undefined => {
+    if (index < start) return { index, isMoved: false };
+    return index < newEnd ? undefined : { index: index - newEnd + oldEnd, isMoved: false };
   });
   const orderedMatches = findLongestInOrder(matches, oldContents.length);
-  for (const { index, source } of keepsOrder ? orderedMatches : matches) sources[index] = source;
-  for (const { index, source } of findReplacements(matches, orderedMatches, { newEnd, oldEnd, start })) {
-    sources[index] = source;
+  const replacements = findReplacements(matches, orderedMatches, { newEnd, oldEnd, start });
+  for (const { index, source } of matches) sources[index] = { index: source, isMoved: true };
+  for (const { index, source } of [...orderedMatches, ...replacements]) {
+    sources[index] = { index: source, isMoved: false };
   }
   return sources;
 }
