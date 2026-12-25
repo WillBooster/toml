@@ -28,6 +28,13 @@ interface Location {
   dottedKeys: string[];
 }
 
+/** An equal pair of a current and a new item, linked to the pair before it. */
+interface Match {
+  source: number;
+  index: number;
+  previous?: Match;
+}
+
 interface Patch {
   start: number;
   end: number;
@@ -250,8 +257,12 @@ export class Editor {
     }
     const offset = skipFileComment(this.text);
     const isAtLineStart = offset === getContentStart(this.text) || this.text[offset - 1] === '\n';
-    const needsBlankLine = offset < this.text.length && skipBlankLines(this.text, offset) === offset;
-    this.#insertText(offset, (isAtLineStart ? '' : eol) + format('') + eol + (needsBlankLine ? eol : ''));
+    const lineBreak = isAtLineStart ? '' : eol;
+    // Directly below the comment of the file, the key would own the comment.
+    const blankLine =
+      offset > getContentStart(this.text) && skipBlankLinesBackward(this.text, offset) === offset ? eol : '';
+    const nextBlankLine = offset < this.text.length && skipBlankLines(this.text, offset) === offset ? eol : '';
+    this.#insertText(offset, lineBreak + blankLine + format('') + eol + nextBlankLine);
   }
 
   #appendSection(text: string): void {
@@ -367,17 +378,26 @@ function matchEqualItems(current: readonly Data[], data: readonly Data[]): (numb
   return data.map((value) => candidates.get(canonicalize(value))?.pop());
 }
 
-/** Finds for each new item an equal current one after those of the previous new items. */
+/** Finds equal current items for as many new items as possible without changing the order of either. */
 function matchInOrder(current: readonly Data[], data: readonly Data[]): (number | undefined)[] {
   const candidates = groupByContent(current);
-  let last = -1;
-  return data.map((value) => {
-    const indices = candidates.get(canonicalize(value));
-    let index = indices?.pop();
-    while (index !== undefined && index <= last) index = indices?.pop();
-    if (index !== undefined) last = index;
-    return index;
-  });
+  // For each length, the matches of that length that end at the lowest current index.
+  const matches: Match[] = [];
+  for (const [index, value] of data.entries()) {
+    for (const source of candidates.get(canonicalize(value)) ?? []) {
+      let low = 0;
+      let high = matches.length;
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if ((matches[middle] as Match).source < source) low = middle + 1;
+        else high = middle;
+      }
+      matches[low] = { index, previous: matches[low - 1], source };
+    }
+  }
+  const sources = Array.from<number | undefined>({ length: data.length });
+  for (let match = matches.at(-1); match; match = match.previous) sources[match.index] = match.source;
+  return sources;
 }
 
 /** Lists the ranges of new items without a match, and of the current items between the matches around them. */

@@ -62,6 +62,14 @@ describe('a new key', () => {
       '#:schema x\n\na = 1\n\n# t\n[t]\n',
     ],
     [
+      'in a file with only comments does not own them',
+      '\uFEFF# file',
+      (document) => {
+        document.set('a', 1);
+      },
+      '\uFEFF# file\n\na = 1\n',
+    ],
+    [
       'above the first header leaves the comment of the header there',
       '# t\n[t]\n',
       (document) => {
@@ -189,6 +197,11 @@ describe('setting an array', () => {
         document.set('a', [{ x: 2 }, { x: 3 }]);
       })
     ).toBe('# 2\n[[a]]\nx = 2 # 2\n\n[[a]]\nx = 3\n\n[b]\n');
+    expect(
+      edit('# 1\n[[a]]\nx = 1\n\n# 2\n[[a]]\nx = 2\n\n# 3\n[[a]]\nx = 3\n', (document) => {
+        document.set('a', [{ x: 3 }, { x: 1 }, { x: 2 }]);
+      })
+    ).toBe('[[a]]\nx = 3\n\n# 1\n[[a]]\nx = 1\n\n# 2\n[[a]]\nx = 2\n');
   });
 });
 
