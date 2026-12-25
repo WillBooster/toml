@@ -95,14 +95,14 @@ describe('changes in place', () => {
       '# 0\n\nb = 2 # 3\n',
     ],
     [
-      'comments above a blank line stay when what is below them is deleted',
+      'comments above a blank line are deleted with what is below them, except at the top',
       (table) => {
-        delete table.b;
-        delete (table.t as TomlTable).d;
-        (table.l as TomlValue[]).shift();
+        delete table.a;
+        delete table.d;
+        (table.c as TomlValue[]).shift();
       },
-      'a = 1\n\n# 1\n\n# 2\nb = 2\nc = 3\nl = [\n  # 3\n\n  4,\n  5,\n]\n\n[t]\n# 4\n\n# 5\nd = 1\n',
-      'a = 1\n\n# 1\n\nc = 3\nl = [\n  # 3\n\n  5,\n]\n\n[t]\n# 4\n',
+      '# 1\n\na = 1\n\n# 2\n\n# 3\nb = 2\nc = [\n  # 4\n\n  4,\n  5, # 5\n]\n\n# 6\n\n[[d]]\n\n# 7\n\n[e.f]\n',
+      '# 1\n\n# 2\n\n# 3\nb = 2\nc = [\n  5, # 5\n]\n\n# 7\n\n[e.f]\n',
     ],
     [
       'a new key goes behind the others',

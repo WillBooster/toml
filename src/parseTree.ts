@@ -70,8 +70,6 @@ class Parser extends Scanner {
   #isBelow = false;
   #hasComments = false;
   readonly #tableArrays: TomlTable[][] = [];
-  /** The tables with comments that a blank line separates from the key below them. */
-  readonly #detachingTables = new Set<TomlTable>();
 
   constructor(text: string, tree?: Tree, integersAsBigInt = false) {
     super(text, integersAsBigInt);
@@ -87,7 +85,6 @@ class Parser extends Scanner {
       const comments = getComments(array);
       if (comments) comments.items = [...array];
     }
-    for (const table of this.#detachingTables) this.#getComments(table).keys = Object.keys(table);
   }
 
   parseAppended(root: BlockTableNode, start: number): void {
@@ -171,9 +168,7 @@ class Parser extends Scanner {
     const beside = this.#beside;
     if (!above && !beside) return;
     this.#beside = '';
-    const container = this.#container as TomlTable | TomlValue[];
-    this.#getComments(container).entries.set(this.#key, { above, beside });
-    if (above.includes('\n\n') && !Array.isArray(container)) this.#detachingTables.add(container);
+    this.#getComments(this.#container).entries.set(this.#key, { above, beside });
   }
 
   #getComments(container: TomlTable | TomlValue[] | undefined): ContainerComments {

@@ -105,9 +105,10 @@ const config = parse(`# Managed by the infrastructure team.
 bun = "1.4.0"
 node = "26.15.1" # LTS
 `);
-config.tools.bun = '1.5.0';
-config.tools.deno = '3.1.0';
-delete config.tools.node;
+const tools = config.tools as TomlTable;
+tools.bun = '1.5.0';
+tools.deno = '3.1.0';
+delete tools.node;
 stringify(config);
 // # Managed by the infrastructure team.
 //
@@ -120,12 +121,12 @@ stringify(config);
 - The values are the same as without comments: they get no extra properties. The comments belong to the very objects and
   arrays that `parse` returned. A copy has none of its own: `structuredClone(config)` loses all comments, and
   `{ ...config }` loses those of the root table, while the tables and arrays inside keep theirs. Change the values in
-  place to keep comments.
-- A comment belongs to a key, table, or element if it is on the same line, or on the lines directly above. It stays there
-  when the value of the key changes, and is deleted with the key.
-- A comment with a blank line below it stays when what follows is deleted, and moves to the next key or element, or to
-  the end. At the top of the file, it stays there. Comments directly below the last key of a table stay at the end of its
-  keys, and those after a blank line at the end of the file stay there.
+  place to keep comments. A table or array that you put in two places is written with its comments in both.
+- A comment on the same line as a key, table, or element, or above it, stays there when the value of the key changes, and
+  is deleted with the key or element. This includes comments above it with a blank line in between, except at the top of
+  the file: those stay there.
+- Comments directly below the last key of a table stay at the end of its keys, and those after a blank line at the end of
+  the file stay there.
 - When elements of an array are added, removed, or moved, each unchanged element keeps its comments, unless it repeats in
   the array before or after the change. Elements that repeat or are replaced lose their comments.
 - `stringify` writes its own formatting. It puts the keys of a table before its child tables, and writes inline tables

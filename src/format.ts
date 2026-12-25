@@ -22,9 +22,7 @@ interface Heading {
 }
 
 /** Collects the comments in an inline table, which has no place for them, to write them above the array element. */
-interface Hoist {
-  lines: CommentLines;
-}
+type Hoist = CommentLines[];
 
 /** Longer arrays are written with one element per line. */
 const MAX_ARRAY_LENGTH = 80;
@@ -83,7 +81,7 @@ function formatOwnPart(
   style: FormatStyle
 ): string {
   const beside = heading.beside || opening;
-  const above = stripBlankLine(joinLines(joinLines(heading.above, head), heading.beside && toLine(opening)));
+  const above = stripBlankLine(joinLines([heading.above, head, heading.beside && toLine(opening)]));
   const header = heading.isElement ? `[[${heading.name}]]` : `[${heading.name}]`;
   // Comments that a blank line separates from the header do not need it.
   const isDetached = above === '' || above.endsWith('\n\n');
@@ -99,7 +97,7 @@ function formatTableArray(array: readonly object[], heading: Heading, style: For
   const texts = array.map((item, index) => {
     const entry = comments?.entries.get(index) ?? NO_COMMENTS;
     const lines = index === 0 ? heading.above + toLine(heading.beside) + toLine(comments?.opening ?? '') : '';
-    return formatTable(item, { ...heading, ...entry, above: joinLines(lines, entry.above) }, style, depth + 1);
+    return formatTable(item, { ...heading, ...entry, above: joinLines([lines, entry.above]) }, style, depth + 1);
   });
   return texts.join(style.eol) + (comments?.end ?? '');
 }
@@ -131,12 +129,13 @@ function formatArray(array: readonly unknown[], indent: string, style: FormatSty
   let hasComments = Boolean(comments?.opening || comments?.end);
   const texts: string[] = [];
   const leads: CommentLines[] = [];
-  const hoist = { lines: '' };
   for (let index = 0; index < array.length; index++) {
-    hoist.lines = comments?.entries.get(index)?.above ?? '';
+    const above = comments?.entries.get(index)?.above ?? '';
+    const hoist = [above];
     texts.push(formatValue(array[index], itemIndent, style, depth + 1, hoist));
-    leads.push(hoist.lines);
-    if (hoist.lines || comments?.entries.get(index)) hasComments = true;
+    const lead = hoist.length > 1 ? joinLines(hoist) : above;
+    leads.push(lead);
+    if (lead || comments?.entries.get(index)) hasComments = true;
   }
   if (!hasComments) {
     const line = `[${texts.join(', ')}]`;
@@ -155,20 +154,17 @@ function formatArray(array: readonly unknown[], indent: string, style: FormatSty
 
 function formatInlineTable(table: object, indent: string, style: FormatStyle, depth: number, hoist?: Hoist): string {
   const comments = getCurrentComments(table);
-  const addLines = (lines: CommentLines): void => {
-    if (hoist && lines) hoist.lines = joinLines(hoist.lines, lines);
-  };
-  addLines((comments?.head ?? '') + toLine(comments?.opening ?? ''));
+  hoist?.push((comments?.head ?? '') + toLine(comments?.opening ?? ''));
   const pairs: string[] = [];
   for (const key of Object.keys(table)) {
     const value = (table as Record<string, unknown>)[key];
     if (value === undefined) continue;
     const { above, beside } = comments?.entries.get(key) ?? NO_COMMENTS;
-    addLines(above);
+    hoist?.push(above);
     pairs.push(`${formatKey(key)} = ${formatValue(value, indent, style, depth + 1, hoist)}`);
-    addLines(toLine(beside));
+    hoist?.push(toLine(beside));
   }
-  addLines((comments?.end ?? '') + (comments?.foot ?? ''));
+  hoist?.push(comments?.end ?? '', comments?.foot ?? '');
   return pairs.length > 0 ? `{ ${pairs.join(', ')} }` : '{}';
 }
 

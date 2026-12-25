@@ -20,8 +20,6 @@ export interface ContainerComments {
   foot?: CommentLines;
   /** What an array contained when it was read, to notice later that elements moved. */
   items?: readonly TomlValue[];
-  /** The keys that a table had when it was read, if a blank line separates comments from a key below them. */
-  keys?: readonly string[];
 }
 
 export interface EntryComments {
@@ -53,55 +51,27 @@ export function moveArrayComments(items: readonly TomlValue[], copy: readonly To
 }
 
 /**
- * Returns the comments in a table or array as it is now. Comments that a blank line separates from a deleted entry move
- * to the next one that is left, or to the end.
+ * Returns the comments in a table or array as it is now. Once an array has changed, only the comments of a value that was
+ * and is unique in it are left, because equal elements could be mistaken for each other.
  */
 export function getCurrentComments(container: object): ContainerComments | undefined {
   const comments = commentsByContainer.get(container);
-  if (!comments) return undefined;
-  const places = findPlaces(container, comments);
-  if (!places) return comments;
-
-  const entries: ContainerComments['entries'] = new Map();
-  let orphans = '';
-  for (const [oldPlace, place] of places) {
-    const { above, beside } = comments.entries.get(oldPlace) ?? { above: '', beside: '' };
-    if (place === undefined) {
-      const blankLine = above.lastIndexOf('\n\n');
-      if (blankLine !== -1) orphans = joinLines(orphans, above.slice(0, blankLine + 2));
-    } else if (above || beside || orphans) {
-      entries.set(place, { above: joinLines(orphans, above), beside });
-      orphans = '';
-    }
-  }
-  const end = joinLines(orphans, comments.end ?? '');
-  return { ...comments, end: end.endsWith('\n\n') ? end.slice(0, -1) : end, entries };
-}
-
-/**
- * Pairs the keys or indices that the entries had with those that they have now, unless no comment depends on that. Once
- * an array has changed, only a value that was and is unique in it is found, because equal elements could be mistaken for
- * each other.
- */
-function findPlaces(
-  container: object,
-  { items: oldItems, keys }: ContainerComments
-): [string | number, string | number | undefined][] | undefined {
-  if (!Array.isArray(container)) {
-    if (!keys) return undefined;
-    // Keys whose value is `undefined` are not written.
-    const currentKeys = new Set(
-      Object.entries(container).flatMap(([key, value]) => (value === undefined ? [] : [key]))
-    );
-    return keys.map((key) => [key, currentKeys.has(key) ? key : undefined]);
-  }
+  const oldItems = comments?.items;
+  if (!oldItems || !Array.isArray(container)) return comments;
   const items: readonly unknown[] = container;
-  const isUnchanged =
-    items.length === oldItems?.length && items.every((item, index) => Object.is(item, oldItems[index]));
-  if (!oldItems || isUnchanged) return undefined;
+  if (items.length === oldItems.length && items.every((item, index) => Object.is(item, oldItems[index]))) {
+    return comments;
+  }
+
   const identities = oldItems.map(toIdentity);
   const [oldIndices, indices] = [mapUniqueItems(identities), mapUniqueItems(items.map(toIdentity))];
-  return identities.map((item, index) => [index, oldIndices.get(item) === undefined ? undefined : indices.get(item)]);
+  const entries: ContainerComments['entries'] = new Map();
+  for (const [oldIndex, entry] of comments.entries) {
+    const identity = identities[oldIndex as number];
+    const index = oldIndices.get(identity) === undefined ? undefined : indices.get(identity);
+    if (index !== undefined) entries.set(index, entry);
+  }
+  return { ...comments, entries };
 }
 
 /** Maps each item to its index, or to `undefined` if it repeats. */
@@ -117,8 +87,16 @@ function toIdentity(item: unknown): unknown {
 }
 
 /** Joins comment lines without doubling a blank line between them. */
-export function joinLines(first: CommentLines, second: CommentLines): CommentLines {
-  return first + (first.endsWith('\n\n') ? stripBlankLine(second) : second);
+export function joinLines(parts: readonly CommentLines[]): CommentLines {
+  let isAfterBlankLine = false;
+  return parts
+    .filter(Boolean)
+    .map((part) => {
+      const lines = isAfterBlankLine ? stripBlankLine(part) : part;
+      isAfterBlankLine = part.endsWith('\n\n');
+      return lines;
+    })
+    .join('');
 }
 
 export function stripBlankLine(lines: CommentLines): CommentLines {

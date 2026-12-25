@@ -37,6 +37,7 @@ test('stringifies in linear time', () => {
 test.each<[string, (size: number) => string]>([
   ['elements', (size) => `a = [\n${createLines(size, (i) => `# ${i}\n${i}, # ${i}`)}]`],
   ['keys', (size) => createLines(size, (i) => `\n# ${i}\na${i} = 1 # ${i}`)],
+  ['keys of an inline table', (size) => `a = [1, {\n${createLines(size, (i) => `# ${i}\n\na${i} = 1,`)}}]`],
   ['the end of the file', (size) => `a = 1\n${createLines(size, (i) => `\n# ${i}`)}`],
 ])('writes back comments at %s in linear time', (_, createInput) => {
   expectLinearTime(createInput, (input) => stringify(parse(input)));
