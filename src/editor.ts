@@ -1,9 +1,9 @@
 import type { Data, TableData } from './data.js';
 import { canonicalize, nodeToData } from './data.js';
 import type { FormatStyle } from './format.js';
-import { formatKeys, formatTable, formatValue, INDENT, isTableArray } from './format.js';
+import { formatKeys, formatTable, formatValue, isTableArray } from './format.js';
 import type { ListEntry } from './list.js';
-import { getLineIndent, rewriteList } from './list.js';
+import { getItemIndent, getLineIndent, rewriteList } from './list.js';
 import { getChild, getContentStart, parseTree } from './parseTree.js';
 import type {
   ArrayNode,
@@ -130,7 +130,7 @@ export class Editor {
     const sources = matchEqualItems(current, data);
     const entries: ListEntry[] = sources.map((from, index) => ({ comment: comments?.[index], from }));
     const keptItems = new Set(sources);
-    const indent = getLineIndent(this.text, node.start) + INDENT;
+    const indent = getItemIndent(this.text, node);
     for (const { oldStart, oldEnd, newStart, newEnd } of listGaps(sources, current.length)) {
       const isReplaced =
         oldEnd - oldStart === newEnd - newStart &&
@@ -196,7 +196,7 @@ export class Editor {
     } else if (rest[0] !== parent.items.length) {
       throw new RangeError(`Cannot leave a gap in the array at ${JSON.stringify(parentPath)}.`);
     } else if (parent.kind === 'array') {
-      const text = this.#formatNested(rest.slice(1), data, getLineIndent(this.text, parent.start) + INDENT);
+      const text = this.#formatNested(rest.slice(1), data, getItemIndent(this.text, parent));
       this.#rewriteList(parent, [...keepItems(parent.items), { text }]);
     } else if (rest.length === 1 && data instanceof Map) {
       this.#insertTable(parentPath, parent.items.length, data);
@@ -232,7 +232,7 @@ export class Editor {
       const keys = [...dottedKeys, ...names];
       const entries: ListEntry[] = keepItems(body.statements);
       const lastIndex = body.statements.findLastIndex((statement) => startsWithKeys(statement, dottedKeys));
-      entries.splice(lastIndex + 1, 0, { text: formatPair(keys, getLineIndent(this.text, body.start)) });
+      entries.splice(lastIndex + 1, 0, { text: formatPair(keys, getItemIndent(this.text, body)) });
       this.#rewriteList(body, entries);
     } else if (body && (names.length === 1 || dottedKeys.length > 0)) {
       this.#insertStatement(body, dottedKeys, (indent) => formatPair([...dottedKeys, ...names], indent));

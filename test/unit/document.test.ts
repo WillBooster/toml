@@ -185,6 +185,44 @@ describe('setting an array', () => {
     ).toBe(after);
   });
 
+  test.each<[string, string, (document: TomlDocument) => void, string]>([
+    [
+      'keeps the closing bracket on its line',
+      'a = [\n  1, 2,\n]\n',
+      (document) => {
+        document.setIn(['a', 2], 3);
+      },
+      'a = [\n  1, 2,\n  3,\n]\n',
+    ],
+    [
+      'indents the lines of a new element like the others',
+      `a = [\n\t[1],\n]\n`,
+      (document) => {
+        document.setIn(['a', 1], ['x'.repeat(80)]);
+      },
+      `a = [\n\t[1],\n\t[\n\t  "${'x'.repeat(80)}",\n\t],\n]\n`,
+    ],
+    [
+      'keeps the comments between an element and its comma',
+      'a = [1 # one\n\n# note\n\n, 2]\n',
+      (document) => {
+        document.set('a', [1, 2], { comments: [''] });
+        document.deleteIn(['a', 0]);
+      },
+      'a = [\n\n# note\n\n  2]\n',
+    ],
+    [
+      'adds no trailing comma to an inline table',
+      'a = {\n}\n',
+      (document) => {
+        document.setIn(['a', 'b'], 1);
+      },
+      'a = {\n  b = 1\n}\n',
+    ],
+  ])('%s', (_, before, change, after) => {
+    expect(edit(before, change)).toBe(after);
+  });
+
   test('changes only what differs in the tables of an array', () => {
     const before = '# 1\n[[a]]\nx = 1 # 1\n\n# 2\n[[a]]\nx = 2 # 2\n\n[b]\n';
     expect(

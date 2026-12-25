@@ -18,7 +18,10 @@ interface Chunk {
   detached: string;
   lead: string;
   text: string;
+  /** Up to the end of the line of the item, if the comma is on a later line. */
   beforeComma: string;
+  /** Comments between that line and the comma. They stay when the item is deleted. */
+  notes: string;
   hasComma: boolean;
   afterComma: string;
   startsLine: boolean;
@@ -40,14 +43,12 @@ export function rewriteList(
   const [closing, padding] = node.kind === 'array' ? [']', ''] : ['}', ' '];
   const lastChunk = chunks.at(-1);
   const hasComment = entries.some((entry) => entry.comment?.trim());
-  const putsNewItemsOnLines = hasComment || (lastChunk?.startsLine ?? opening.endsWith('\n'));
-  const hasTrailingComma = lastChunk?.hasComma || (putsNewItemsOnLines && !lastChunk?.startsLine);
+  const putsNewItemsOnLines = hasComment || putsItemsOnLines(chunks, opening);
+  // TOML 1.0 allows no comma at the end of an inline table.
+  const hasTrailingComma =
+    lastChunk?.hasComma || (node.kind === 'array' && putsNewItemsOnLines && !lastChunk?.startsLine);
   const outerIndent = getLineIndent(text, node.start);
-  const itemIndent =
-    chunks
-      .find((chunk) => chunk.startsLine)
-      ?.lead.split('\n')
-      .at(-1) ?? outerIndent + INDENT;
+  const itemIndent = getLastLine(chunks.find((chunk) => chunk.startsLine)?.lead) ?? outerIndent + INDENT;
   const { orphans, tailOrphans } = collectOrphans(chunks, entries);
 
   const writer = new LineWriter(eol);
@@ -62,21 +63,36 @@ export function rewriteList(
     else if (writer.isAtLineStart) writer.append(itemIndent);
     else writer.append(getSpaceBefore(index, entry.from, chunks, padding));
 
-    writer.append(chunk.text + chunk.beforeComma);
+    writer.append(chunk.text + chunk.beforeComma + chunk.notes);
     if (index < entries.length - 1 || hasTrailingComma) writer.append(',');
     writer.append(chunk.afterComma);
     if (hasComment) writer.startLine();
   }
 
-  // Comments in the tail are on lines of their own, so an item that has moved to the end must not share their line.
-  if (tailOrphans || tail.includes('#')) writer.startLine();
+  const isTailOnItemLine = !(lastChunk ? endsLine(lastChunk) : opening.endsWith('\n'));
+  if (tailOrphans || !isTailOnItemLine) writer.startLine();
   writer.append(tailOrphans);
   const isEmptied = lastChunk !== undefined && entries.length === 0;
   if (isEmptied && (writer.text.slice(1) + tail).trim() === '') return opening.charAt(0) + closing;
-  const isTailOnItemLine = !(lastChunk ? endsLine(lastChunk) : opening.endsWith('\n'));
   if (isTailOnItemLine && writer.isAtLineStart) writer.append(outerIndent);
   else writer.append(chunks.length === 0 && entries.length > 0 && isTailOnItemLine ? padding : tail);
   return writer.text + closing;
+}
+
+/** Returns the indentation of the line on which a new item of the array or inline table starts. */
+export function getItemIndent(text: string, node: ArrayNode | InlineTableNode): string {
+  const { chunks, opening } = splitList(text, node);
+  const outerIndent = getLineIndent(text, node.start);
+  if (!putsItemsOnLines(chunks, opening)) return outerIndent;
+  return getLastLine(chunks.find((chunk) => chunk.startsLine)?.lead) ?? outerIndent + INDENT;
+}
+
+function putsItemsOnLines(chunks: readonly Chunk[], opening: string): boolean {
+  return chunks.at(-1)?.startsLine ?? opening.endsWith('\n');
+}
+
+function getLastLine(text: string | undefined): string | undefined {
+  return text?.slice(text.lastIndexOf('\n') + 1);
 }
 
 class LineWriter {
@@ -119,15 +135,19 @@ function splitList(
     const attachedIndex = leadLines.findLastIndex((line, i) => i < leadLines.length - 1 && line.trim() === '') + 1;
     const commaEnd = item.comma === undefined ? item.end : item.comma + 1;
     position = skipLineRest(text, commaEnd);
+    const separator = text.slice(item.end, item.comma ?? item.end);
+    const notesStart = separator.indexOf('\n') + 1;
+    const hasNotes = notesStart > 0 && separator.includes('#', notesStart);
     return {
       afterComma: text.slice(commaEnd, position),
-      beforeComma: text.slice(item.end, item.comma ?? item.end),
+      beforeComma: hasNotes ? separator.slice(0, notesStart) : separator,
       detached: leadLines
         .slice(0, attachedIndex)
         .map((line) => `${line}\n`)
         .join(''),
       hasComma: item.comma !== undefined,
       lead: leadLines.slice(attachedIndex).join('\n'),
+      notes: hasNotes ? separator.slice(notesStart) : '',
       startsLine,
       text: text.slice(item.start, item.end),
     };
@@ -147,8 +167,9 @@ function collectOrphans(
     if (kept.has(index)) {
       orphans.set(index, pending);
       pending = '';
-    } else if (chunk.detached.includes('#')) {
-      pending += chunk.detached;
+    } else {
+      if (chunk.detached.includes('#')) pending += chunk.detached;
+      pending += chunk.notes.slice(0, chunk.notes.lastIndexOf('\n') + 1);
     }
   }
   return { orphans, tailOrphans: pending };
@@ -164,17 +185,28 @@ function createChunk(entry: ListEntry, chunks: readonly Chunk[], startsLine: boo
         detached: '',
         hasComma: false,
         lead: '',
+        notes: '',
         startsLine,
         text: '',
       };
   if (entry.text !== undefined) chunk.text = entry.text;
-  const comment = entry.comment?.trim();
-  const isChanged = comment ? comment !== getComment(chunk) : (chunk.beforeComma + chunk.afterComma).includes('#');
-  if (comment !== undefined && isChanged) {
-    chunk.afterComma = (comment && ` # ${comment}`) + (comment || endsLine(chunk) ? eol : '');
-    chunk.beforeComma = '';
-  }
+  if (entry.comment !== undefined) setComment(chunk, entry.comment.trim(), eol);
   return chunk;
+}
+
+function setComment(chunk: Chunk, comment: string, eol: string): void {
+  const hasComment = (chunk.beforeComma + chunk.afterComma).includes('#');
+  if (comment ? comment === getComment(chunk) : !hasComment) return;
+  const suffix = comment && ` # ${comment}`;
+  const lineEnd = endsLine(chunk) ? eol : '';
+  if (chunk.notes) {
+    // After the comma, the comment would be below the notes and away from the item.
+    chunk.beforeComma = suffix + eol;
+    chunk.afterComma = lineEnd;
+  } else {
+    chunk.beforeComma = '';
+    chunk.afterComma = suffix + (comment ? eol : lineEnd);
+  }
 }
 
 function getComment(chunk: Chunk): string {
