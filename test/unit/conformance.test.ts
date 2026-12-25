@@ -26,7 +26,7 @@ test('the fixtures are checked out', () => {
 
 describe('valid', () => {
   test.each([...validNames])('%s', (name) => {
-    const text = decode(name);
+    const text = decode(fs.readFileSync(toPath(name)));
     const expected = JSON.parse(fs.readFileSync(toPath(name).replace(/toml$/, 'json'), 'utf8')) as TaggedValue;
     const value = parse(text, { integersAsBigInt: true });
     expect(tag(value)).toEqual(normalizeExpected(expected));
@@ -41,9 +41,10 @@ describe('valid', () => {
 
 describe('invalid', () => {
   test.each(invalidNames)('%s', (name) => {
+    const bytes = fs.readFileSync(toPath(name));
     let text: string;
     try {
-      text = decode(name);
+      text = decode(bytes);
     } catch {
       // The input is not UTF-8, so that it cannot become a string to parse.
       return;
@@ -61,8 +62,8 @@ function toPath(name: string): string {
   return path.join(testsDirPath, name);
 }
 
-function decode(name: string): string {
-  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(toPath(name)));
+function decode(bytes: Uint8Array): string {
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
 }
 
 function tag(value: TomlValue): TaggedValue {
