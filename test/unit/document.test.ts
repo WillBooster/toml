@@ -236,6 +236,11 @@ describe('setting an array', () => {
         document.set('a', [{ x: 3 }, { x: 2 }, { x: 1 }]);
       })
     ).toBe('[[a]]\nx = 3\n\n# 2\n[[a]]\nx = 2\n\n[[a]]\nx = 1\n');
+    expect(
+      edit('# 1\n[[a]]\nx = 1\n\n# 2\n[[a]]\nx = 2\n\n# 3\n[[a]]\nx = 3\n\n# 4\n[[a]]\nx = 4\n', (document) => {
+        document.set('a', [{ x: 4 }, { x: 2, y: 1 }, { x: 3 }, { x: 1 }]);
+      })
+    ).toBe('[[a]]\nx = 4\n\n# 2\n[[a]]\nx = 2\ny = 1\n\n# 3\n[[a]]\nx = 3\n\n[[a]]\nx = 1\n');
   });
 });
 

@@ -118,30 +118,25 @@ export class Editor {
     if (location.depth < path.length) this.#insert(path, location, data);
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- The nesting is a loop over the items of each gap.
   #setArray(path: TomlPath, node: ArrayNode, data: readonly Data[], comments?: Comments): void {
     const current = node.items.map((item) => nodeToData(item.node));
-    const sources = matchItems(current.map(canonicalize), data.map(canonicalize), false, (start, end) =>
+    const contents = current.map(canonicalize);
+    const newContents = data.map(canonicalize);
+    const sources = matchItems(contents, newContents, false, (start, end) =>
       hasComment(this.tree, getChunkStart(this.text, node, start), getChunkStart(this.text, node, end))
     );
-    const entries: ListEntry[] = sources.map((from, index) => ({ comment: comments?.[index], from }));
-    const keptItems = new Set(sources);
-    for (const { oldStart, oldEnd, newStart, newEnd } of listGaps(sources, current.length)) {
-      const isReplaced =
-        oldEnd - oldStart === newEnd - newStart &&
-        !current.slice(oldStart, oldEnd).some((_, index) => keptItems.has(oldStart + index));
-      for (let index = newStart; index < newEnd; index++) {
-        const entry = entries[index] as ListEntry;
-        const value = data[index] as Data;
-        if (isReplaced) entry.from = oldStart + index - newStart;
-        const replaced = entry.from === undefined ? undefined : current[entry.from];
-        if ((Array.isArray(replaced) && Array.isArray(value)) || (replaced instanceof Map && value instanceof Map)) {
-          this.set([...path, entry.from as number], value);
-        } else {
-          entry.format = (indent) => formatValue(value, indent, this.#style);
-        }
+    const entries = sources.map((from, index): ListEntry => {
+      const entry: ListEntry = { comment: comments?.[index], from };
+      if (from !== undefined && contents[from] === newContents[index]) return entry;
+      const value = data[index] as Data;
+      const replaced = from === undefined ? undefined : current[from];
+      if ((Array.isArray(replaced) && Array.isArray(value)) || (replaced instanceof Map && value instanceof Map)) {
+        this.set([...path, from as number], value);
+      } else {
+        entry.format = (indent) => formatValue(value, indent, this.#style);
       }
-    }
+      return entry;
+    });
     const list = locate(this.tree, path).node as ArrayNode;
     if (
       entries.length === list.items.length &&
@@ -157,11 +152,8 @@ export class Editor {
     }
   }
 
-  // code-gauge-allow functionCognitiveComplexity -- The nesting is the two ways to change the tables of each gap.
   #setTableArray(path: TomlPath, node: TableArrayNode, data: readonly TableData[]): void {
-    const current = node.items.map((item) => nodeToData(item.node));
-    // From the end, so that the indices of the tables still to be changed stay valid.
-    const contents = current.map(canonicalize);
+    const contents = node.items.map((item) => canonicalize(nodeToData(item.node)));
     const newContents = data.map(canonicalize);
     const sources = matchItems(contents, newContents, true, (start, end) =>
       getSectionsUnder(this.tree, path).some((section) => {
@@ -169,23 +161,23 @@ export class Editor {
         return index >= start && index < end && hasComment(this.tree, section.leadStart, getContentEnd(section));
       })
     );
-    const keptItems = new Set(sources);
-    const removedContents = new Set(contents.filter((_, index) => !keptItems.has(index)));
-    const movedContents = new Set(
-      newContents.filter((content, i) => sources[i] === undefined && removedContents.has(content))
-    );
-    for (const { oldStart, oldEnd, newStart, newEnd } of listGaps(sources, current.length).toReversed()) {
-      const newTables = data.slice(newStart, newEnd);
-      const changedContents = [...contents.slice(oldStart, oldEnd), ...newContents.slice(newStart, newEnd)];
-      // Replacing a table by a moved one, or a moved one by another, would give it the comments of the wrong table.
-      if (newTables.length === oldEnd - oldStart && !changedContents.some((content) => movedContents.has(content))) {
-        for (const [index, table] of newTables.entries()) this.set([...path, oldStart + index], table);
+    const deleteTables = (start: number, end: number): void => {
+      for (let index = end - 1; index >= start; index--) this.delete([...path, index]);
+    };
+    // From the end, so that the indices of the tables still to be changed stay valid. Tables are inserted before those
+    // around them are deleted because deleting the last table deletes the array, whose place would be lost.
+    let end = contents.length;
+    for (const [index, table] of [...data.entries()].toReversed()) {
+      const source = sources[index];
+      if (source === undefined) {
+        this.#insertTable(path, end, table);
       } else {
-        // Inserting comes first because deleting the last table deletes the array, whose place would be lost.
-        for (const table of newTables.toReversed()) this.#insertTable(path, oldEnd, table);
-        for (let index = oldEnd - 1; index >= oldStart; index--) this.delete([...path, index]);
+        deleteTables(source + 1, end);
+        if (contents[source] !== newContents[index]) this.set([...path, source], table);
+        end = source;
       }
     }
+    deleteTables(0, end);
   }
 
   /** Inserts a `[[table]]` before the one at the index, or after the last one. */
@@ -394,23 +386,6 @@ function startsWithKeys(statement: Statement, keys: readonly string[]): boolean 
 
 function keepItems(items: readonly unknown[]): { from: number }[] {
   return items.map((_, from) => ({ from }));
-}
-
-/** Lists the ranges of new items without a match, and of the current items between the matches around them. */
-function listGaps(
-  sources: readonly (number | undefined)[],
-  currentCount: number
-): { oldStart: number; oldEnd: number; newStart: number; newEnd: number }[] {
-  const gaps = [];
-  let oldStart = 0;
-  let newStart = 0;
-  for (const [index, source] of [...sources, currentCount].entries()) {
-    if (source === undefined) continue;
-    gaps.push({ newEnd: index, newStart, oldEnd: source, oldStart });
-    oldStart = source + 1;
-    newStart = index + 1;
-  }
-  return gaps;
 }
 
 /** Skips the comment at the top of a text without keys above the first header, if a blank line ends the comment. */

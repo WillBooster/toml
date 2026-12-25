@@ -114,9 +114,10 @@ changes nothing:
   header of its own gets one at the end of the file, or at the end of the table around it in an array of tables.
 - `setIn` writes the value itself as `key = value`, so a table becomes an inline table there. With a path of a single
   key, a table gets a header instead.
-- Equal elements of an array keep their text and comments, even when they move, unless their value repeats. Between those, if as many elements are
-  added as removed, the new ones replace the old ones in place. Otherwise, the old ones are deleted and the new ones
-  inserted. This holds for arrays of tables too, except that tables that move are written again.
+- Equal elements of an array keep their text and comments, even when they move, unless their value repeats. Between two
+  that stay in order, if as many other elements are added as removed, the new ones replace the old ones in place.
+  Otherwise, the old ones are deleted and the new ones inserted. This holds for arrays of tables too, except that tables
+  that move are written again.
 - The length of an array as the last index appends an element. An element of an array of tables can only be a table: set
   the whole array to write other values, which deletes the comments in its tables.
 - New text follows the indentation around it and uses the kind of line break (LF or CRLF) that the file uses first.
