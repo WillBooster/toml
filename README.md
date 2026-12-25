@@ -6,12 +6,12 @@
 [![semantic-release](https://img.shields.io/badge/%20%20%F0%9F%93%A6%F0%9F%9A%80-semantic--release-e10079.svg)](https://github.com/semantic-release/semantic-release)
 [![wbfy](https://img.shields.io/badge/wbfy-22.14.3-1e90ff.svg)](https://github.com/WillBooster/shared/tree/main/packages/wbfy)
 
-Zero-dependency TOML parser, stringifier, and editor written in TypeScript. The editor keeps comments and formatting. It
-runs in Node.js, Bun, browsers, and Cloudflare Workers.
+Zero-dependency TOML parser, stringifier, and editor written in TypeScript. Comments survive `parse` and `stringify`, and
+the editor keeps formatting too. It runs in Node.js, Bun, browsers, and Cloudflare Workers.
 
 [smol-toml](https://github.com/squirrelchat/smol-toml) is an established TOML library for JavaScript, and we are grateful
-to its author, Cynthia Rey, and its contributors. It is faster than this package, reads and writes `Temporal` objects,
-and has more options, so choose it when you do not need to edit files. This package is written from scratch and contains
+to its author, Cynthia Rey, and its contributors. It reads and writes `Temporal` objects and has more options, so choose
+it when you need neither comments nor edits. This package is written from scratch and contains
 no code from smol-toml, but we studied it, and its API guided ours. We also thank the authors of the
 [TOML specification](https://toml.io/) and of [toml-test](https://github.com/toml-lang/toml-test). This package is tested
 against smol-toml and toml-test.
@@ -26,7 +26,7 @@ This package maintains only what WillBooster uses:
 - Parsing takes time linear in the length of the input, and tables and arrays may be nested up to 200 levels deep.
 - There are no runtime dependencies.
 
-Streaming, `Temporal` objects, and access to comments and syntax nodes are out of scope.
+Streaming, `Temporal` objects, and functions to read or change comments and syntax nodes are out of scope.
 
 ## Usage
 
@@ -93,12 +93,52 @@ the values that they do not change.
 `undefined`. `null`, functions, class instances such as `Map`, strings with lone surrogates, and `undefined` in arrays
 throw `TypeError`. An array longer than 80 characters is written with one element per line.
 
+### Comments
+
+`stringify` writes the comments back that `parse` found in the text:
+
+```ts
+const config = parse(`# Managed by the infrastructure team.
+
+[tools]
+# Same as in CI.
+bun = "1.4.0"
+node = "26.15.1" # LTS
+`);
+config.tools.bun = '1.5.0';
+config.tools.deno = '3.1.0';
+delete config.tools.node;
+stringify(config);
+// # Managed by the infrastructure team.
+//
+// [tools]
+// # Same as in CI.
+// bun = "1.5.0"
+// deno = "3.1.0"
+```
+
+- The values are the same as without comments: they get no extra properties. The comments belong to the very objects and
+  arrays that `parse` returned, so a copy such as `{ ...config }` or `structuredClone(config)` has none, and neither has
+  an object or array that replaces another one. Change the values in place to keep comments.
+- A comment belongs to a key, table, or element if it is on the same line, or on the lines directly above. It stays there
+  when the value of the key changes, and is deleted with the key.
+- A comment with a blank line below it stays when what follows is deleted, and moves to the next key or element, or to
+  the end. At the top of the file, it stays there. Comments directly below the last key of a table stay at the end of its
+  keys, and those after a blank line at the end of the file stay there.
+- When elements of an array are added, removed, or moved, each unchanged element keeps its comments, unless it repeats in
+  the array before or after the change. Elements that repeat or are replaced lose their comments.
+- `stringify` writes its own formatting. It puts the keys of a table before its child tables, and writes inline tables
+  and arrays of them with headers. Comments move along, and those without a place in the new form, such as in an inline
+  table that is an element among other values, go above the element. Blank lines stay only next to comments.
+
+To keep the formatting as well, or the comments of repeated elements, use `parseDocument`.
+
 ### `parseDocument(text)`
 
 | Method                                                      | Description                                                             |
 | ----------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `toString()`                                                | Returns the text. Without edits, it is exactly the input.               |
-| `toJS()`                                                    | Returns what `parse` returns for the text.                              |
+| `toJS()`                                                    | Returns what `parse` returns for the text, including its comments.      |
 | `has(key)`, `hasIn(path)`                                   | Tells whether there is a value.                                         |
 | `get(key)`, `getIn(path)`                                   | Returns a plain JavaScript value, or `undefined` if there is none.      |
 | `set(key, value, options?)`, `setIn(path, value, options?)` | Changes or adds a value. `setIn` creates the missing tables on the way. |
@@ -138,8 +178,8 @@ Replacing a single item works in every array and inline table. Adding, moving, o
 throws `TypeError` unless the brackets and all items are on one line, or the opening bracket, each item with its comma,
 and the closing bracket are on lines of their own.
 
-An edit that throws leaves the document as it was. Each changed key reads the whole text again, so generate files with
-many keys with `stringify` instead of adding key by key.
+An edit that throws leaves the document as it was. Each changed key takes time linear in the length of the text, and so
+does each added, moved, or deleted table, so generate long files with `stringify` instead of adding key by key.
 
 To write comments after the elements of an array, pass them in the same order. The array is then written with one element
 per line:
@@ -165,7 +205,8 @@ document.setIn(['providers', 'age', 'recipients'], ['age1x', 'age1y'], { comment
 | `TomlError`                                     | `TomlParseError`, which has an `offset` and no `codeblock` |
 | `TomlDate`, which extends `Date`                | `TomlDateTime`, which does not                             |
 
-- Malformed dates that smol-toml 1.9.1 accepts, such as `1979-05-:7`, throw.
+- Malformed dates that smol-toml 1.9.1 accepts, such as `1979-05-:7`, throw, and so do integers beyond 64 bits.
+- `stringify` writes the comments that `parse` found, and long arrays with one element per line.
 - `stringify` throws on `null` instead of skipping the key, and on lone surrogates in strings instead of replacing them.
 
 ## Development

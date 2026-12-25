@@ -1,3 +1,4 @@
+import type { TomlTable } from './data.js';
 import type { TomlDateTime } from './dateTime.js';
 
 export type TomlPath = readonly (string | number)[];
@@ -11,7 +12,7 @@ interface Range {
 export interface Tree {
   /** The start of each comment, in order. */
   comments: number[];
-  root: TableNode;
+  root: BlockTableNode;
   /** The keys above the first header, followed by every `[table]` and `[[array of tables]]` in order. */
   sections: [Section, ...Section[]];
 }
@@ -28,14 +29,9 @@ export interface Section {
 }
 
 export interface Statement extends ListItem {
-  keys: Key[];
+  keys: string[];
   leadStart: number;
   lineEnd: number;
-}
-
-export interface Key {
-  name: string;
-  start: number;
 }
 
 /** An element of an array, or a `key = value` of an inline table. */
@@ -48,7 +44,6 @@ export interface ListItem extends Range {
 export interface ScalarNode extends Range {
   kind: 'scalar';
   value: string | number | bigint | boolean | TomlDateTime;
-  isInteger: boolean;
 }
 
 export interface ArrayNode extends Range {
@@ -61,6 +56,8 @@ export interface InlineTableNode extends Range {
   origin: 'inline';
   entries: Map<string, Node>;
   statements: Statement[];
+  /** Only while values are read. */
+  value?: TomlTable;
 }
 
 export interface BlockTableNode {
@@ -70,12 +67,17 @@ export interface BlockTableNode {
   entries: Map<string, Node>;
   /** What holds the `key = value` pairs of the table. Implicit tables have none. */
   body?: Body;
+  /** Only while values are read. */
+  value?: TomlTable;
 }
 
 /** `[[array of tables]]` */
 export interface TableArrayNode {
   kind: 'tableArray';
+  /** While values are read, only the last one. */
   items: { node: BlockTableNode }[];
+  /** Only while values are read. */
+  value?: TomlTable[];
 }
 
 /** What holds `key = value` pairs. */

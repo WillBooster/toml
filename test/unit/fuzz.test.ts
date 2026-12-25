@@ -1,15 +1,18 @@
 import * as smolToml from 'smol-toml';
 import { expect, test } from 'vitest';
 
+import { Editor } from '../../src/editor.js';
 import type { TomlDocument, TomlTable, TomlValue } from '../../src/index.js';
 import { parse, parseDocument, stringify, TomlDateTime, TomlParseError } from '../../src/index.js';
+import { parseTree } from '../../src/parseTree.js';
 import type { Random } from '../helpers/random.js';
 import { createRandom } from '../helpers/random.js';
 import { createToml } from '../helpers/randomToml.js';
 
 const CASE_COUNT = 10_000;
 const TIMEOUT = 60_000;
-const INVALID_DATE = /1979-(?!\d{2}-\d{2})|-0700/;
+/** The start of every date-time that createToml writes, with a valid month and day of 1979. */
+const VALID_DATE = /^1979-(?:0[1-9]|1[0-2])-(?:0[1-9]|1\d|2[0-8])(?![\d-])/;
 
 test(
   'parse accepts, reads, and rejects the same inputs as smol-toml',
@@ -20,8 +23,13 @@ test(
       const toml = random.integer(3) === 0 ? mutate(createToml(random, true), random) : createToml(random, true);
       const expected = readWithOracle(toml);
       const actual = tryParse(toml);
-      // smol-toml accepts some malformed dates, such as `1979-05-:7`.
-      if (!actual && expected && INVALID_DATE.test(toml)) continue;
+      if (!actual && expected) {
+        // smol-toml accepts some malformed dates, such as `1979-05-:7`.
+        const error = getParseError(toml);
+        expect(error.message, JSON.stringify(toml)).toContain('Invalid date-time');
+        expect(toml.slice(error.offset), JSON.stringify(toml)).not.toMatch(VALID_DATE);
+        continue;
+      }
       expect(actual && simplify(actual), JSON.stringify(toml)).toEqual(expected && simplify(expected));
       if (actual) acceptedCount++;
     }
@@ -46,6 +54,74 @@ test(
 );
 
 test(
+  'stringify writes back each comment that parse read, also after changes in place',
+  () => {
+    const random = createRandom(5);
+    for (let i = 0; i < CASE_COUNT; i++) {
+      const toml = createToml(random, true);
+      const table = tryParse(toml);
+      if (!table) continue;
+      const written = expectStableToml(table, toml);
+      expect(listComments(written), toml).toEqual(listComments(toml));
+
+      for (let count = 1 + random.integer(3); count > 0; count--) changeInPlace(table, random);
+      const comments = listComments(expectStableToml(table, toml));
+      expect(new Set(comments).size, toml).toBe(comments.length);
+    }
+  },
+  TIMEOUT
+);
+
+test(
+  'a changed array never writes a comment next to another element than its own',
+  () => {
+    const random = createRandom(6);
+    let commentCount = 0;
+    for (let i = 0; i < CASE_COUNT; i++) {
+      const valueCount = 1 + random.integer(8);
+      // The comment of each element is its identity, which equal elements do not share.
+      let nextId = 0;
+      const createItem = (): { id: number; value: number } => ({ id: nextId++, value: random.integer(valueCount) });
+      const items = Array.from({ length: random.integer(6) }, createItem);
+      const array = parse(`a = [\n${items.map(({ id, value }) => `${value}, # ${id}.\n`).join('')}]`).a as number[];
+      const original = [...array];
+      for (let count = random.integer(4); count > 0; count--) {
+        const index = random.integer(items.length + 1);
+        const kind = random.integer(4);
+        if (kind === 0) {
+          const item = createItem();
+          items.splice(index, 0, item);
+          array.splice(index, 0, item.value);
+        } else if (kind === 1) {
+          items.splice(index, 1);
+          array.splice(index, 1);
+        } else if (kind === 2) {
+          items.reverse();
+          array.reverse();
+        } else {
+          items.sort((a, b) => a.value - b.value);
+          array.sort((a, b) => a - b);
+        }
+      }
+      const written = stringify({ a: array });
+      expect(parse(written)).toEqual({ a: items.map(({ value }) => value) });
+      // Moves among equal elements can bring back the original array, which keeps all comments.
+      if (String(array) === String(original)) continue;
+      for (const [, value, id] of written.matchAll(/(\d+), # (\d+)\./g)) {
+        commentCount++;
+        const owner = items.find((item) => item.id === Number(id));
+        // An added element can stand for an equal one that was removed.
+        if (owner) expect(owner.value).toBe(Number(value));
+        const index = written.slice(0, written.indexOf(`# ${id}.`)).split('\n').length - 2;
+        if (owner) expect(items.indexOf(owner), written).toBe(index);
+      }
+    }
+    expect(commentCount).toBeGreaterThan(CASE_COUNT / 2);
+  },
+  TIMEOUT
+);
+
+test(
   'edits give the intended data, keep unrelated comments, and change nothing when the value is equal',
   () => {
     const random = createRandom(3);
@@ -56,6 +132,31 @@ test(
       const document = parseDocument(toml);
       expect(String(document)).toBe(toml);
       for (let i = 0; i < 3; i++, editCount++) edit(document, random);
+    }
+  },
+  TIMEOUT
+);
+
+test(
+  'edits leave the same tree as reading the edited text',
+  () => {
+    const random = createRandom(7);
+    for (let i = 0; i < CASE_COUNT / 2; i++) {
+      const toml = createToml(random, false);
+      if (!tryParse(toml)) continue;
+      const editor = new Editor(toml, parseTree(toml));
+      for (let count = 0; count < 3; count++) {
+        const path = pickPath(parse(editor.text), random);
+        const before = editor.text;
+        try {
+          if (random.integer(3) === 0) editor.delete(path);
+          else editor.set(path, createValue(random, 1));
+        } catch (error) {
+          expect(error).toBeInstanceOf(TypeError);
+          break;
+        }
+        expect(editor.tree, JSON.stringify({ after: editor.text, before, path })).toEqual(parseTree(editor.text));
+      }
     }
   },
   TIMEOUT
@@ -102,6 +203,42 @@ test(
   },
   TIMEOUT
 );
+
+/** Checks what `stringify` writes, and that writing it again changes nothing. */
+function expectStableToml(table: TomlTable, source: string): string {
+  const written = stringify(table);
+  expect(tryParse(written), JSON.stringify({ source, written })).toEqual(table);
+  expect(simplify(readWithOracle(written)), written).toEqual(simplify(table));
+  expect(stringify(parse(written)), source).toBe(written);
+  return written;
+}
+
+function listComments(toml: string): string[] {
+  return (toml.match(/# (?:comment|detached) \d+\./g) ?? []).toSorted();
+}
+
+/** Adds, replaces, deletes, or moves values in a random table or array. */
+function changeInPlace(root: TomlTable, random: Random): void {
+  const containers: (TomlTable | TomlValue[])[] = [];
+  const visit = (value: TomlValue): void => {
+    if (!isContainer(value)) return;
+    containers.push(value);
+    for (const child of Object.values(value)) visit(child as TomlValue);
+  };
+  visit(root);
+  const container = random.pick(containers);
+  if (!Array.isArray(container)) {
+    const key = random.pick([...Object.keys(container), 'a', 'x']);
+    if (random.integer(2) === 0) delete container[key];
+    else container[key] = createValue(random, 3);
+    return;
+  }
+  const kind = random.integer(4);
+  if (kind === 0) container.reverse();
+  else if (kind === 1) container.push(createValue(random, 3));
+  else if (kind === 2) container.splice(random.integer(container.length + 1), 1);
+  else container.sort((a, b) => stringify({ a }).localeCompare(stringify({ a: b })));
+}
 
 /** Inserts, deletes, replaces, and moves some items. */
 function changeItems(items: readonly number[], random: Random, valueCount: number): number[] {
@@ -160,7 +297,8 @@ function edit(document: TomlDocument, random: Random): void {
   }
   const message = JSON.stringify({ after: String(document), before, path });
   expect(String(document).match(/# detached \d+\./g), message).toEqual(before.match(/# detached \d+\./g));
-  expect(simplify(document.toJS()), message).toEqual(simplify(expected));
+  expect(simplify(document.getIn([])), message).toEqual(simplify(expected));
+  expect(document.toJS(), message).toEqual(document.getIn([]));
   expect(simplify(parse(String(document))), message).toEqual(simplify(expected));
   expect(simplify(readWithOracle(String(document)) as TomlTable), message).toEqual(simplify(expected));
 }
@@ -263,6 +401,16 @@ function mutate(text: string, random: Random): string {
   );
   characters.splice(start, random.integer(3), inserted);
   return characters.join('');
+}
+
+function getParseError(toml: string): TomlParseError {
+  try {
+    parse(toml);
+  } catch (error) {
+    if (error instanceof TomlParseError) return error;
+    throw error;
+  }
+  throw new Error('The input is valid.');
 }
 
 function tryParse(toml: string): TomlTable | undefined {

@@ -64,6 +64,7 @@ test.each([
   { a: null },
   { a: [undefined] },
   { a: Array.from({ length: 1 }) },
+  { a: Object.assign([], { 1: {} }) },
   { a: () => 1 },
   { a: Symbol('a') },
   { a: new Map() },
