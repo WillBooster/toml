@@ -3,7 +3,7 @@ import { canonicalize, nodeToData } from './data.js';
 import type { FormatStyle } from './format.js';
 import { formatKeys, formatTable, formatValue, isTableArray } from './format.js';
 import type { ListEntry } from './list.js';
-import { getLineIndent, rewriteList } from './list.js';
+import { getChunkStart, getLineIndent, rewriteList } from './list.js';
 import { countBefore, matchItems } from './match.js';
 import { getChild, getContentStart, parseTree } from './parseTree.js';
 import type {
@@ -122,7 +122,7 @@ export class Editor {
   #setArray(path: TomlPath, node: ArrayNode, data: readonly Data[], comments?: Comments): void {
     const current = node.items.map((item) => nodeToData(item.node));
     const sources = matchItems(current.map(canonicalize), data.map(canonicalize), false, (start, end) =>
-      hasComment(this.tree, node.items[start - 1]?.end ?? node.start, node.items[end]?.start ?? node.end)
+      hasComment(this.tree, getChunkStart(this.text, node, start), getChunkStart(this.text, node, end))
     );
     const entries: ListEntry[] = sources.map((from, index) => ({ comment: comments?.[index], from }));
     const keptItems = new Set(sources);

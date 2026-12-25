@@ -1,6 +1,6 @@
 import { INDENT } from './format.js';
 import { getContentStart } from './parseTree.js';
-import type { ArrayNode, InlineTableNode } from './tree.js';
+import type { ArrayNode, InlineTableNode, ListItem } from './tree.js';
 
 /** What becomes an item of the edited list. */
 export interface ListEntry {
@@ -117,13 +117,23 @@ function breakLines({ chunks, opening }: List, indent: string, eol: string): Lis
   };
 }
 
+/** Returns the end of what belongs to the item before the index, or to the opening bracket. */
+export function getChunkStart(text: string, node: ArrayNode | InlineTableNode, index: number): number {
+  const previous = (node.kind === 'array' ? node.items : node.statements)[index - 1];
+  return skipLineRest(text, previous ? getCommaEnd(previous) : node.start + 1);
+}
+
+function getCommaEnd({ comma, end }: ListItem): number {
+  return comma === undefined ? end : comma + 1;
+}
+
 function splitList(text: string, node: ArrayNode | InlineTableNode): List {
-  let position = skipLineRest(text, node.start + 1);
+  let position = getChunkStart(text, node, 0);
   const opening = text.slice(node.start, position);
   const chunks = (node.kind === 'array' ? node.items : node.statements).map((item): Chunk => {
     const leadLines = text.slice(position, item.start).split('\n');
     const attachedIndex = leadLines.findLastIndex((line, i) => i < leadLines.length - 1 && line.trim() === '') + 1;
-    const commaEnd = item.comma === undefined ? item.end : item.comma + 1;
+    const commaEnd = getCommaEnd(item);
     position = skipLineRest(text, commaEnd);
     return {
       afterComma: text.slice(commaEnd, position),

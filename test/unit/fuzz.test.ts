@@ -61,6 +61,60 @@ test(
   TIMEOUT
 );
 
+test(
+  'setting a whole array with repeated values keeps the comments of values that stay, or changes nothing',
+  () => {
+    const random = createRandom(4);
+    let refusedCount = 0;
+    for (let i = 0; i < CASE_COUNT * 5; i++) {
+      const valueCount = 2 + random.integer(5);
+      const current = Array.from({ length: random.integer(6) }, () => random.integer(valueCount));
+      const lines = current.map((value, index) => `  ${value},${random.integer(2) === 0 ? ` # ${index}.` : ''}\n`);
+      const toml = `a = [\n${lines.join('')}]\n`;
+      const values = changeItems(current, random, valueCount);
+      const document = parseDocument(toml);
+      try {
+        document.set('a', values);
+      } catch (error) {
+        expect(String(error)).toContain('which of several equal elements');
+        expect(toml).toContain('#');
+        expect(String(document)).toBe(toml);
+        refusedCount++;
+        continue;
+      }
+      const message = JSON.stringify({ after: String(document), before: toml, values });
+      expect(parse(String(document)), message).toEqual({ a: values });
+      expect(document.toJS(), message).toEqual({ a: values });
+      const after = String(document).split('\n');
+      for (const [index, line] of lines.entries()) {
+        const isCommented = line.includes('#');
+        if (isCommented && values.includes(current[index] as number)) expect(after, message).toContain(line.trimEnd());
+      }
+      if (values.length === current.length) {
+        const isUnchanged = (_: unknown, index: number): boolean => values[index] === current[index];
+        expect(after.slice(1, -2).filter(isUnchanged), message).toEqual(
+          lines.filter(isUnchanged).map((line) => line.trimEnd())
+        );
+      }
+    }
+    expect(refusedCount).toBeGreaterThan(CASE_COUNT / 10);
+    expect(refusedCount).toBeLessThan(CASE_COUNT);
+  },
+  TIMEOUT
+);
+
+/** Inserts, deletes, replaces, and moves some items. */
+function changeItems(items: readonly number[], random: Random, valueCount: number): number[] {
+  const result = [...items];
+  for (let count = 1 + random.integer(4); count > 0; count--) {
+    const index = random.integer(result.length + 1);
+    const removed = result.splice(index, random.integer(2));
+    const inserted = random.pick([[], [random.integer(valueCount)], removed]);
+    result.splice(random.integer(result.length + 1), 0, ...inserted);
+  }
+  return result;
+}
+
 function edit(document: TomlDocument, random: Random): void {
   const before = String(document);
   const expected = document.toJS();

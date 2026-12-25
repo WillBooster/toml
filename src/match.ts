@@ -13,7 +13,7 @@ interface OrderedMatch extends Match {
  * Finds for each new item an equal current one that no other new item uses. `hasComments` tells whether a range of the
  * current items contains comments.
  *
- * @throws {TypeError} if equal items between the unchanged ends of the lists make it unclear where comments belong.
+ * @throws {TypeError} if a changed part with comments has an item that is still in the new list and that repeats in either list.
  */
 export function matchItems(
   oldContents: readonly string[],
@@ -29,19 +29,20 @@ export function matchItems(
     sources[--newEnd] = --oldEnd;
   }
 
-  const candidates = groupByContent(oldContents.slice(start, oldEnd));
-  const newGroups = [...groupByContent(newContents.slice(start, newEnd))].map(([content, indices]) => ({
-    indices,
-    group: candidates.get(content) ?? [],
-  }));
-  const hasEqualItems = newGroups.some(({ group, indices }) => group.length > 0 && group.length + indices.length > 2);
-  if (hasEqualItems && hasComments(start, oldEnd)) {
+  const [oldGroups, newGroups] = [groupByContent(oldContents), groupByContent(newContents)];
+  const isUnclear = oldContents.slice(start, oldEnd).some((content) => {
+    const newCount = newGroups.get(content)?.length ?? 0;
+    return newCount > 0 && newCount + (oldGroups.get(content)?.length ?? 0) > 2;
+  });
+  if (isUnclear && hasComments(start, oldEnd)) {
     throw new TypeError(
       'Cannot tell which of several equal elements the comments belong to. Set or delete single elements by their indices instead.'
     );
   }
-  const matches = newGroups.flatMap(({ group, indices }) =>
-    group
+
+  const candidates = groupByContent(oldContents.slice(start, oldEnd));
+  const matches = [...groupByContent(newContents.slice(start, newEnd))].flatMap(([content, indices]) =>
+    (candidates.get(content) ?? [])
       .slice(0, indices.length)
       .map((source, i) => ({ index: start + (indices[i] as number), source: start + source }))
   );
