@@ -112,9 +112,11 @@ changes nothing:
 
 - A new key goes behind the last key of its table, above the blank lines and comments that follow. A table without a
   header of its own gets one at the end of the file, or at the end of the table around it in an array of tables.
-- For a new key, `setIn` writes the value itself as `key = value`, so a table becomes an inline table there. With a path
-  of a single key, a new table gets a header instead. An existing table keeps its form, and a table that replaces another
-  kind of value becomes an inline table in its place.
+- A new table is written with headers if the path is a single key. With a longer path, it becomes an inline table, as in
+  `key = { a = 1 }`.
+- What `key = value` holds is replaced in its place. A table in another form is changed where it is. If that form cannot
+  hold the new value, such as dotted keys for an empty table or `[[key]]` for a single table, it is deleted and written
+  like a new one.
 - Equal elements of an array keep their text and comments, even when they move, unless their value repeats. The other new
   elements replace the old ones at the same index if the part between the equal elements at both ends of the array keeps
   its length. If not, they replace the old ones between two equal elements that stay in order if as many are added there
