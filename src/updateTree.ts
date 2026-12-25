@@ -28,8 +28,11 @@ export function updateTree(tree: Tree, oldText: string, text: string, patches: r
     return false;
   }
 
-  const earlierKeys = listChildKeys(tree.sections.slice(0, index), section.path);
-  const laterTables = [...table.entries].filter(([key, child]) => isHeaderTable(child) && !earlierKeys.has(key));
+  const headerTables = [...table.entries].filter(([, child]) => isHeaderTable(child));
+  // Most tables have no tables inside, and need no search through all headers.
+  const earlierSections = headerTables.length > 0 ? tree.sections.slice(0, index) : [];
+  const earlierKeys = listChildKeys(earlierSections, section.path);
+  const laterTables = headerTables.filter(([key]) => !earlierKeys.has(key));
   for (const [key, child] of table.entries) if (!isHeaderTable(child)) table.entries.delete(key);
   section.statements = [];
   const shift = text.length - oldText.length;
