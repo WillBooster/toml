@@ -16,7 +16,8 @@ export interface SetOptions {
 
 /**
  * A TOML text to read and edit. An edit changes only the text that it needs to, and leaves the document as it was when
- * it throws. Each change takes time linear in the length of the text.
+ * it throws. Each changed key or table reads the whole text again, so setting a table with many changes takes that time for
+ * each of them.
  */
 export class TomlDocument {
   #text: string;
