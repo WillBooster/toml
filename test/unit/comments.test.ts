@@ -80,6 +80,11 @@ f = 3
 `);
 });
 
+test('comments keep characters that end a line only in JavaScript', () => {
+  const toml = 'a = [\n  # 1\u2028# 2\n  1, # 3\u2029# 4\n]\n';
+  expect(stringify(parse(toml))).toBe(toml);
+});
+
 describe('changes in place', () => {
   test.each<[string, (table: TomlTable) => void, string, string]>([
     ['replacing a value keeps its comments', (table) => (table.a = 'x'), '# 1\na = 1 # 2\n', '# 1\na = "x" # 2\n'],

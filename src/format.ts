@@ -181,7 +181,8 @@ function toLine(comment: string): CommentLines {
 }
 
 function indentLines(lines: CommentLines, indent: string): string {
-  return lines && lines.replaceAll(/^#/gm, `${indent}#`);
+  // The flag `m` would also match behind U+2028 and U+2029, which do not end a TOML comment.
+  return lines && lines.replaceAll(/(^|\n)#/g, `$1${indent}#`);
 }
 
 export function formatKeys(keys: readonly string[]): string {
