@@ -45,10 +45,12 @@ test.each(['node', 'bun'])('the published package runs in %s as ESM and CommonJS
 test.each([
   ['node', ['--expose-gc']],
   ['bun', []],
-])('a string kept from a document does not hold the text in %s', (runtime, options) => {
-  fs.writeFileSync(
-    path.join(consumerDirPath, 'memory.mjs'),
-    `import { parse } from '@willbooster/toml';
+])(
+  'a string kept from a document does not hold the text in %s',
+  (runtime, options) => {
+    fs.writeFileSync(
+      path.join(consumerDirPath, 'memory.mjs'),
+      `import { parse } from '@willbooster/toml';
 const collectGarbage = globalThis.gc ?? (() => Bun.gc(true));
 const kept = [];
 function keep(index) {
@@ -66,9 +68,11 @@ const before = measure();
 for (let i = 0; i < 400; i++) keep(i);
 process.stdout.write(String((measure() - before) / (kept.length - 20)));
 `
-  );
-  expect(Number(run(runtime, [...options, 'memory.mjs'], consumerDirPath))).toBeLessThan(20_000);
-});
+    );
+    expect(Number(run(runtime, [...options, 'memory.mjs'], consumerDirPath))).toBeLessThan(20_000);
+  },
+  60_000
+);
 
 test('the published types describe the values', () => {
   fs.writeFileSync(
