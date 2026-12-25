@@ -46,12 +46,15 @@ test.each<[string, (size: number) => string, unknown]>([
   });
 });
 
-test('sets a long array in linear time', () => {
+test.each<[string, (index: number) => number]>([
+  ['different', (index) => index],
+  ['equal', () => 1],
+])('sets a long array of %s elements in linear time', (_, createItem) => {
   expectLinearTime(
-    (size) => Array.from({ length: size }, (_, i) => i),
+    (size) => Array.from({ length: size }, (_, i) => createItem(i)),
     (items) => {
       const document = parseDocument(`a = [${items.join(',')}]`);
-      document.set('a', [...items.toReversed(), 'b'], { comments: ['c'] });
+      document.set('a', ['b', ...items.toReversed(), 'b'], { comments: ['c'] });
     }
   );
 });

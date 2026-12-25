@@ -6,7 +6,7 @@ const DATE_TIME =
 
 /**
  * A TOML date, time, or date-time, which keeps its kind, offset, and every digit of its fractional seconds. It is
- * immutable. For a date with an offset, `new Date(value.text)` returns the instant.
+ * immutable. For an `offset-date-time`, `new Date(value.text)` returns the instant, but an invalid date for a leap second.
  */
 export class TomlDateTime {
   readonly kind: TomlDateTimeKind;
@@ -25,7 +25,7 @@ export class TomlDateTime {
       (zone === undefined || year !== undefined);
     const hasValidNumbers =
       (year === undefined || isDate(Number(year), Number(month), Number(day))) &&
-      isTime(hour, minute, second) &&
+      (isTime(hour, minute, second) || isLeapSecond(hour, minute, second, zone)) &&
       isTime(zoneHour, zoneMinute);
     if (!hasValidParts || !hasValidNumbers) throw new RangeError(`Invalid date-time ${JSON.stringify(text)}`);
 
@@ -49,6 +49,15 @@ export class TomlDateTime {
 
 function isTime(hour = '00', minute = '00', second = '00'): boolean {
   return Number(hour) < 24 && Number(minute) < 60 && Number(second) < 60;
+}
+
+/** Leap seconds come directly before midnight in UTC, so that they need an offset. */
+function isLeapSecond(hour = '', minute = '', second = '', zone?: string): boolean {
+  if (second !== '60' || zone === undefined || !isTime(hour, minute)) return false;
+  const [zoneHour = 0, zoneMinute = 0] = zone.slice(1).split(':').map(Number);
+  const offset = (zoneHour * 60 + zoneMinute) * (zone.startsWith('-') ? -1 : 1);
+  const utcMinute = Number(hour) * 60 + Number(minute) - offset;
+  return (utcMinute + 1) % (24 * 60) === 0;
 }
 
 function isDate(year: number, month: number, day: number): boolean {

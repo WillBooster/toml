@@ -79,8 +79,8 @@ try {
 
 `TomlDateTime` is an immutable object with the `text` of the value, such as `1979-05-27T07:32:00.123456-07:00`, and its
 `kind`: `offset-date-time`, `local-date-time`, `local-date`, or `local-time`. It keeps the offset and every digit of the
-seconds, which a `Date` would lose. Use `new Date(value.text)` to get the instant of an `offset-date-time`, and
-`new TomlDateTime('07:32:00')` to create a value.
+seconds, which a `Date` would lose. Use `new Date(value.text)` to get the instant of an `offset-date-time`, except for
+leap seconds, which `Date` does not support, and `new TomlDateTime('07:32:00')` to create a value.
 
 Every key, including `__proto__`, becomes an own property of a plain object.
 
@@ -125,8 +125,9 @@ A comment belongs to a key, table, or element if it is on the same line, or on t
 when neighbors change, and is deleted with it. Deleting the last key of a table that has no header, such as `a` in
 `a.b = 1`, deletes the table too, and so does deleting the last table of an array of tables.
 
-Replacing items works in every array and inline table. Adding, moving, or deleting them, and setting comments, throws
-`TypeError` unless the list is on one line, or has a line for each item together with its comma.
+Replacing a single item works in every array and inline table. Adding, moving, or deleting items, and setting comments,
+throws `TypeError` unless the brackets and all items are on one line, or the opening bracket, each item with its comma,
+and the closing bracket are on lines of their own.
 
 An edit that throws leaves the document as it was. Each changed key reads the whole text again, so generate files with
 many keys with `stringify` instead of adding key by key.

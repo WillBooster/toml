@@ -61,23 +61,23 @@ export class TomlDocument {
    * appends to it. Setting a table or an array over an existing one changes only what differs.
    *
    * @throws {TypeError} if TOML cannot represent the value, the path leads through another kind of value, or items
-   * are added to, moved in, or deleted from an array or inline table that is neither on one line nor has a line for each
-   * item. The same applies to setting comments.
+   * are added to, moved in, or deleted from an array or inline table in another layout than those that the README names. The
+   * same applies to setting comments.
    * @throws {RangeError} if a number or an index is out of range, or the value is nested too deeply.
    */
   setIn(path: TomlPath, value: unknown, options: SetOptions = {}): void {
     for (const key of path) toData(key, 0);
     const data = toData(value, path.length);
     if (path.length === 0 && !(data instanceof Map)) throw new TypeError('The root must be a table.');
-    const { comments } = options;
-    if (comments) {
+    const { comments = [] } = options;
+    if (comments.length > 0) {
       if (!Array.isArray(data) || comments.length > data.length) {
         throw new TypeError('Comments need an array with an element for each of them.');
       }
       for (const comment of comments) assertComment(comment);
     }
     this.#edit((editor) => {
-      editor.set(path, data, comments);
+      editor.set(path, data, comments.some((comment) => comment !== undefined) ? comments : undefined);
     });
   }
 
@@ -85,8 +85,8 @@ export class TomlDocument {
    * Deletes the value at the path with the comments directly above it and on its line, and returns whether it existed.
    * Tables that exist only through it, such as `a` in `a.b = 1`, are deleted too.
    *
-   * @throws {TypeError} if the path is empty, or leads to an item of an array or inline table that is neither on
-   * one line nor has a line for each item.
+   * @throws {TypeError} if the path is empty, or leads to an item of an array or inline table in another layout than
+   * those that the README names.
    */
   deleteIn(path: TomlPath): boolean {
     if (path.length === 0) throw new TypeError('The root cannot be deleted.');

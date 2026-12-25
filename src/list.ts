@@ -38,7 +38,7 @@ const LINE_INDENT = /[\t ]*/y;
 /**
  * Returns the text of an array or an inline table with other items. Each kept item keeps the comments next to it.
  *
- * @throws {TypeError} if the list is neither on one line nor has a line for each item.
+ * @throws {TypeError} if the list is neither on one line nor has lines for its brackets and each item.
  */
 export function rewriteList(
   text: string,
@@ -149,7 +149,7 @@ function splitList(text: string, node: ArrayNode | InlineTableNode): List {
   ].some((piece) => piece.includes('\n'));
   if (!isOnLines && !isOnOneLine) {
     throw new TypeError(
-      `Cannot edit the ${node.kind === 'array' ? 'array' : 'inline table'} at offset ${node.start} because of its line breaks. Put it on one line, or each item with its comma on a line of its own.`
+      `Cannot edit the ${node.kind === 'array' ? 'array' : 'inline table'} at offset ${node.start} because of its line breaks. Put it on one line, or put the opening bracket, each item with its comma, and the closing bracket on lines of their own.`
     );
   }
   return { chunks, isOnLines, opening, tail };

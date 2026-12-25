@@ -74,6 +74,7 @@ function edit(document: TomlDocument, random: Random): void {
   const deleted = parseDocument(before);
   expect(deleted.deleteIn(path)).toBe(current !== undefined);
   const deletable = new Set(listLostComments(before, String(deleted)));
+  expect(listOrphanedComments(before, String(deleted), deletable), JSON.stringify({ before, path })).toEqual([]);
 
   if (random.integer(3) === 0) {
     const parent = expectContainer(readPath(expected, path.slice(0, -1)));
@@ -148,6 +149,24 @@ function expectContainer(value: TomlValue | undefined): TomlTable | TomlValue[] 
 
 function listLostComments(before: string, after: string): string[] {
   return (before.match(/# comment \d+\./g) ?? []).filter((comment) => !after.includes(comment));
+}
+
+/** Lists the lost comments whose line, or the line of code directly below them, is still there. */
+function listOrphanedComments(before: string, after: string, lost: ReadonlySet<string>): string[] {
+  const lines = before.split(/\r?\n/);
+  const afterCodes = after.split(/\r?\n/).map(removeComment);
+  return lines.flatMap((line, index) => {
+    const comment = /# comment \d+\./.exec(line)?.[0];
+    if (!comment || !lost.has(comment)) return [];
+    const owner = removeComment(lines.slice(index).find((text) => text.trim() === '' || removeComment(text)) ?? '');
+    const count = lines.filter((text) => removeComment(text) === owner).length;
+    // A line with only brackets can end the deleted value.
+    return /[^\s[\]{},]/.test(owner) && afterCodes.filter((code) => code === owner).length === count ? [comment] : [];
+  });
+}
+
+function removeComment(line: string): string {
+  return line.replace(/# (?:comment|detached) \d+\./, '').trim();
 }
 
 function reverseKeys(value: TomlValue): TomlValue {

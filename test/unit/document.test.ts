@@ -190,9 +190,9 @@ describe('setting an array', () => {
       'replaces elements in any layout',
       'a = [1, 2 # 2\n  , 3]\n',
       (document) => {
-        document.set('a', [0, 2, ['x']]);
+        document.set('a', [2, 2, 3], { comments: [undefined] });
       },
-      'a = [0, 2 # 2\n  , ["x"]]\n',
+      'a = [2, 2 # 2\n  , 3]\n',
     ],
     [
       'indents the lines of a new element like the others',

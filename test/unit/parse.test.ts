@@ -18,6 +18,7 @@ test.each([
   ['1979-05-27t07:32z', 'offset-date-time', '1979-05-27T07:32:00Z'],
   ['1979-05-27 07:32:00.123456789-07:00', 'offset-date-time', '1979-05-27T07:32:00.123456789-07:00'],
   ['1979-05-27 07:32:01', 'local-date-time', '1979-05-27T07:32:01'],
+  ['1990-12-31T15:59:60.5-08:00', 'offset-date-time', '1990-12-31T15:59:60.5-08:00'],
   ['1979-05-27', 'local-date', '1979-05-27'],
   ['07:32', 'local-time', '07:32:00'],
 ])('reads the date-time %s', (text, kind, normalized) => {
@@ -28,12 +29,20 @@ test.each([
   expect(`${String(value)} ${JSON.stringify(value)}`).toBe(`${normalized} "${normalized}"`);
 });
 
-test.each(['', 'T', '1979-02-29', '24:00', '07:32Z', '1979-05-27T', '1979-05-2707:32', '1979-05-27T07:32+24:00'])(
-  'rejects the date-time %j',
-  (text) => {
-    expect(() => new TomlDateTime(text)).toThrow(RangeError);
-  }
-);
+test.each([
+  '',
+  'T',
+  '1979-02-29',
+  '24:00',
+  '07:32Z',
+  '1979-05-27T',
+  '1979-05-2707:32',
+  '1979-05-27T07:32+24:00',
+  '1990-12-31T23:59:60',
+  '1990-12-31T23:59:60+01:00',
+])('rejects the date-time %j', (text) => {
+  expect(() => new TomlDateTime(text)).toThrow(RangeError);
+});
 
 test('keys named after members of Object.prototype are ordinary properties', () => {
   const table = parse('__proto__.a = 1\nconstructor = 2\n[x.__proto__]\nb = 3');

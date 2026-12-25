@@ -35,6 +35,9 @@ interface Match {
   previous?: Match;
 }
 
+/** How far the position of an item among those equal to it can shift for the item to be matched. */
+const MAX_SHIFT = 100;
+
 interface Patch {
   start: number;
   end: number;
@@ -127,7 +130,7 @@ export class Editor {
   // code-gauge-allow functionCognitiveComplexity -- The nesting is a loop over the items of each gap.
   #setArray(path: TomlPath, node: ArrayNode, data: readonly Data[], comments?: Comments): void {
     const current = node.items.map((item) => nodeToData(item.node));
-    const sources = matchEqualItems(current, data);
+    const sources = matchItems(current.map(canonicalize), data.map(canonicalize));
     const entries: ListEntry[] = sources.map((from, index) => ({ comment: comments?.[index], from }));
     const keptItems = new Set(sources);
     for (const { oldStart, oldEnd, newStart, newEnd } of listGaps(sources, current.length)) {
@@ -165,7 +168,7 @@ export class Editor {
     const current = node.items.map((item) => nodeToData(item.node));
     // From the end, so that the indices of the tables still to be changed stay valid.
     for (const { oldStart, oldEnd, newStart, newEnd } of listGaps(
-      matchInOrder(current, data),
+      matchInOrder(current.map(canonicalize), data.map(canonicalize)),
       current.length
     ).toReversed()) {
       const newTables = data.slice(newStart, newEnd);
@@ -383,29 +386,44 @@ function keepItems(items: readonly unknown[]): { from: number }[] {
   return items.map((_, from) => ({ from }));
 }
 
-/** Finds for each new item an equal current one that no other new item uses, whatever their order. */
-function matchEqualItems(current: readonly Data[], data: readonly Data[]): (number | undefined)[] {
-  const candidates = groupByContent(current.map(canonicalize));
-  return data.map((value) => candidates.get(canonicalize(value))?.pop());
+/** Finds for each new item an equal current one that no other new item uses, and changes their order only if needed. */
+function matchItems(oldContents: readonly string[], newContents: readonly string[]): (number | undefined)[] {
+  const sources = matchInOrder(oldContents, newContents);
+  const used = new Set(sources);
+  const candidates = groupByContent(oldContents);
+  for (const [content, group] of candidates)
+    candidates.set(
+      content,
+      group.filter((source) => !used.has(source))
+    );
+  return sources.map((source, index) => source ?? candidates.get(newContents[index] as string)?.pop());
 }
 
-/** Finds equal current items for as many new items as possible without changing the order of either. */
-function matchInOrder(current: readonly Data[], data: readonly Data[]): (number | undefined)[] {
-  const [oldContents, newContents] = [current.map(canonicalize), data.map(canonicalize)];
-  const sources = Array.from<number | undefined>({ length: data.length });
-  // The search below takes quadratic time for many equal items, which mostly are at unchanged ends.
+/**
+ * Finds equal current items for as many new items as possible without changing the order of either. Among more than
+ * `MAX_SHIFT` equal items, it can miss some.
+ */
+function matchInOrder(oldContents: readonly string[], newContents: readonly string[]): (number | undefined)[] {
+  const sources = Array.from<number | undefined>({ length: newContents.length });
   let start = 0;
   while (start < sources.length && oldContents[start] === newContents[start]) sources[start] = start++;
-  let [oldEnd, newEnd] = [current.length, data.length];
+  let [oldEnd, newEnd] = [oldContents.length, newContents.length];
   while (oldEnd > start && newEnd > start && oldContents[oldEnd - 1] === newContents[newEnd - 1]) {
     sources[--newEnd] = --oldEnd;
   }
 
   const candidates = groupByContent(oldContents.slice(start, oldEnd));
+  // How many new items with the same content came before.
+  const ranks = new Map<string, number>();
   // For each length, the matches of that length that end at the lowest current index.
   const matches: Match[] = [];
   for (const [index, content] of newContents.slice(start, newEnd).entries()) {
-    for (const source of candidates.get(content) ?? []) {
+    const group = candidates.get(content) ?? [];
+    const rank = ranks.get(content) ?? 0;
+    ranks.set(content, rank + 1);
+    // Trying all pairs of equal items would take quadratic time.
+    const center = group.length - 1 - rank;
+    for (const source of group.slice(Math.max(center - MAX_SHIFT, 0), Math.max(center + MAX_SHIFT + 1, 0))) {
       const length = countMatchesBefore(matches, source);
       matches[length] = { index, previous: matches[length - 1], source };
     }
