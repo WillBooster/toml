@@ -24,6 +24,7 @@ test.each([
   const value = parse(`a = ${text}`).a as TomlDateTime;
   expect(value).toBeInstanceOf(TomlDateTime);
   expect(value).toMatchObject({ kind, text: normalized });
+  expect(Object.isFrozen(value)).toBe(true);
   expect(`${String(value)} ${JSON.stringify(value)}`).toBe(`${normalized} "${normalized}"`);
 });
 

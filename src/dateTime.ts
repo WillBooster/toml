@@ -35,6 +35,7 @@ export class TomlDateTime {
     if (!time) this.kind = 'local-date';
     else if (!date) this.kind = 'local-time';
     else this.kind = zone === undefined ? 'local-date-time' : 'offset-date-time';
+    Object.freeze(this);
   }
 
   toString(): string {
