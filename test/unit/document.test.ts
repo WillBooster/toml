@@ -176,6 +176,11 @@ describe('setting an array', () => {
       'a = [\n  "w", # x\n  # above y\n  "y",\n\n  # group\n\n  "z", # z\n  "v"\n] # a\n',
     ],
     ['moves elements with their comments', ['y', 'x'], 'a = [\n  # above y\n  "y",\n  "x" # x\n\n  # group\n\n] # a\n'],
+    [
+      'keeps the comments of an element that changes between two that swap',
+      ['z', 'v', 'x'],
+      'a = [\n\n  # group\n\n  "z", # z\n  # above y\n  "v",\n  "x" # x\n] # a\n',
+    ],
     ['keeps comments that belong to no element', [], 'a = [\n\n  # group\n\n] # a\n'],
   ])('%s', (_, value, after) => {
     expect(

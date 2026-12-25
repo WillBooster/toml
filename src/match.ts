@@ -26,9 +26,9 @@ interface OrderedMatch extends Match {
 
 /**
  * Finds for each new item the current one that it keeps or replaces, which no other new item uses. Equal items are kept.
- * Those that repeat are found only at the unchanged ends and at unchanged indices. Between items that are kept in order,
- * the other new items replace the other current ones if there are as many of them. `hasComments` tells whether a range of
- * the current items contains comments.
+ * Those that repeat are found only at the unchanged ends and at unchanged indices. The other new items replace the other
+ * current ones at the same index if the changed part keeps its length, and otherwise between two items that are kept in
+ * order if there are as many of them. `hasComments` tells whether a range of the current items contains comments.
  *
  * @throws {TypeError} if a changed part with comments has an item that is still in the new list and that repeats in either list.
  */
@@ -48,17 +48,18 @@ export function matchItems(
     );
   }
 
+  const keepsLength = oldEnd === newEnd;
   const matches: Match[] = [];
   for (let index = start; index < newEnd; index++) {
     const content = newContents[index] as string;
     if (isUnique(content)) matches.push({ index, source: oldGroups.get(content)?.[0] as number });
-    else if (oldEnd === newEnd && oldContents[index] === content) matches.push({ index, source: index });
+    else if (keepsLength && !isUnique(oldContents[index] as string)) matches.push({ index, source: index });
   }
   const sources = newContents.map((_, index): Source | undefined => {
     if (index < start) return { index, isMoved: false };
     return index < newEnd ? undefined : { index: index - newEnd + oldEnd, isMoved: false };
   });
-  const orderedMatches = findLongestInOrder(matches, oldContents.length);
+  const orderedMatches = findLongestInOrder(matches, oldContents.length, keepsLength);
   const replacements = findReplacements(matches, orderedMatches, { newEnd, oldEnd, start });
   for (const { index, source } of matches) sources[index] = { index: source, isMoved: true };
   for (const { index, source } of [...orderedMatches, ...replacements]) {
@@ -103,16 +104,16 @@ function findChange(oldContents: readonly string[], newContents: readonly string
   return { newEnd, oldEnd, start };
 }
 
-/** Finds the longest sequence of matches whose sources ascend, with the most matches at unchanged indices. */
-function findLongestInOrder(matches: readonly Match[], sourceCount: number): Match[] {
+/** Finds the longest sequence of matches whose sources ascend, with all those at unchanged indices if `keepsIndices`. */
+function findLongestInOrder(matches: readonly Match[], sourceCount: number, keepsIndices: boolean): Match[] {
   // A Fenwick tree of the heaviest sequences by the source at their end.
   const tree: OrderedMatch[] = [];
   let heaviest: OrderedMatch | undefined;
   for (const match of matches) {
     let previous: OrderedMatch | undefined;
     for (let node = match.source; node > 0; node &= node - 1) previous = getHeavier(previous, tree[node]);
-    // All unchanged indices together weigh less than one more match.
-    const ownWeight = matches.length + 1 + Number(match.source === match.index);
+    // All others together weigh less than one match at an unchanged index.
+    const ownWeight = keepsIndices && match.source === match.index ? matches.length : 1;
     const ordered = { ...match, previous, weight: (previous?.weight ?? 0) + ownWeight };
     for (let node = match.source + 1; node <= sourceCount; node += node & -node) {
       tree[node] = getHeavier(tree[node], ordered) as OrderedMatch;
