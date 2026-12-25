@@ -71,11 +71,7 @@ export class Editor {
       this.#apply([{ end: node.end, start: node.start, text }]);
       if (comments) this.set(path, data, comments);
     } else if (typeof path.at(-1) === 'number') {
-      // One table of a `[[array of tables]]` cannot become another kind of value unless the whole array does.
-      const arrayPath = path.slice(0, -1);
-      const items = nodeToData(locate(this.tree, arrayPath).node) as Data[];
-      this.set(arrayPath, items.with(path.at(-1) as number, data));
-      if (comments) this.set(path, data, comments);
+      throw createElementError(path);
     } else {
       this.delete(path);
       this.#insert(path, locate(this.tree, path), data, comments);
@@ -206,12 +202,7 @@ export class Editor {
       this.set(path, data, comments);
       return;
     } else {
-      const item = rest.length === 1 ? data : [];
-      this.set(parentPath, [...(nodeToData(parent) as Data[]), item]);
-      if (rest.length > 1) {
-        this.set(path, data, comments);
-        return;
-      }
+      throw createElementError(path);
     }
     if (comments) this.set(path, data, comments);
   }
@@ -330,6 +321,12 @@ export class Editor {
     this.text = text;
     this.tree = parseTree(text);
   }
+}
+
+function createElementError(path: TomlPath): TypeError {
+  return new TypeError(
+    `Only a table can be an element of the [[array of tables]] at ${JSON.stringify(path)}. Set the whole array instead.`
+  );
 }
 
 export function locate(tree: Tree, path: TomlPath): Location {

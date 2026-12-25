@@ -223,6 +223,8 @@ test.each<[string, (document: TomlDocument) => void, new () => Error]>([
   ['a value inside a scalar', (document) => document.setIn(['a', 'b'], 1), TypeError],
   ['a string key in an array', (document) => document.setIn(['c', 'b'], 1), TypeError],
   ['an index in a table', (document) => document.setIn(['t', 0], 1), TypeError],
+  ['another value in an array of tables', (document) => document.setIn(['r', 0], 1), TypeError],
+  ['another value appended to an array of tables', (document) => document.setIn(['r', 1], 1), TypeError],
   ['an index beyond the end', (document) => document.setIn(['c', 2], 1), RangeError],
   ['an undefined value', (document) => document.set('a', undefined), TypeError],
   ['a root that is not a table', (document) => document.setIn([], [1]), TypeError],
@@ -231,11 +233,11 @@ test.each<[string, (document: TomlDocument) => void, new () => Error]>([
   ['more comments than elements', (document) => document.set('a', [], { comments: ['x'] }), TypeError],
   ['a comment with a line break', (document) => document.set('a', [1], { comments: ['x\ny'] }), TypeError],
 ])('rejects %s and stays as it was', (_, change, errorClass) => {
-  const document = parseDocument('a = 1\nc = [1]\n[t]\n');
+  const document = parseDocument('a = 1\nc = [1]\n[t]\n[[r]]\n');
   expect(() => {
     change(document);
   }).toThrow(errorClass);
-  expect(String(document)).toBe('a = 1\nc = [1]\n[t]\n');
+  expect(String(document)).toBe('a = 1\nc = [1]\n[t]\n[[r]]\n');
 });
 
 function edit(before: string, change: (document: TomlDocument) => void): string {

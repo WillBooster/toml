@@ -117,7 +117,8 @@ changes nothing:
 - Equal elements of an array keep their text and comments, even when they move. Between those, if as many elements are
   added as removed, the new ones replace the old ones in place. Otherwise, the old ones are deleted and the new ones
   inserted. This holds for arrays of tables too, except that tables that move are written again.
-- The length of an array as the last index appends an element.
+- The length of an array as the last index appends an element. An element of an array of tables can only be a table: set
+  the whole array to write other values, which deletes the comments in its tables.
 - New text follows the indentation and line breaks around it.
 
 A comment belongs to a key, table, or element if it is on the same line, or on the lines directly above. It stays there

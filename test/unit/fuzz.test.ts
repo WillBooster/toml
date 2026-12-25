@@ -93,13 +93,15 @@ function edit(document: TomlDocument, random: Random): void {
     let parent = expected;
     for (const key of path.slice(0, -1)) parent = expectContainer((parent[key] ??= {})) as TomlTable;
     parent[path.at(-1) as string] = value;
-    document.setIn(path, value);
-    // Another kind of value for one table of a `[[array of tables]]` rewrites the whole array.
-    const isElement = typeof path.at(-1) === 'number';
-    if (!isElement) {
-      const lost = listLostComments(before, String(document)).filter((comment) => !deletable.has(comment));
-      expect(lost, JSON.stringify({ after: String(document), before, path })).toEqual([]);
+    try {
+      document.setIn(path, value);
+    } catch (error) {
+      expect(String(error)).toContain('Only a table can be an element');
+      expect(String(document)).toBe(before);
+      return;
     }
+    const lost = listLostComments(before, String(document)).filter((comment) => !deletable.has(comment));
+    expect(lost, JSON.stringify({ after: String(document), before, path })).toEqual([]);
   }
   const message = JSON.stringify({ after: String(document), before, path });
   expect(simplify(document.toJS()), message).toEqual(simplify(expected));
