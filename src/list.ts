@@ -68,7 +68,8 @@ export function rewriteList(
     if (hasComment) writer.startLine();
   }
 
-  if (tailOrphans) writer.startLine();
+  // Comments in the tail are on lines of their own, so an item that has moved to the end must not share their line.
+  if (tailOrphans || tail.includes('#')) writer.startLine();
   writer.append(tailOrphans);
   const isEmptied = lastChunk !== undefined && entries.length === 0;
   if (isEmptied && (writer.text.slice(1) + tail).trim() === '') return opening.charAt(0) + closing;
