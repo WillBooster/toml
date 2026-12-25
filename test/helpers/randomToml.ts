@@ -70,6 +70,8 @@ export function createToml(random: Random): string {
     if (kind < 6) return indent + createPair(0) + end;
     if (kind < 8) return `${indent}[${createKeys(3)}]${end}`;
     if (kind < 9) return `${indent}[[${createKeys(2)}]]${end}`;
+    // A blank line on both sides keeps the comment from belonging to anything, so that no edit may delete it.
+    if (kind < 10) return `\n# detached ${commentCount++}.\n`;
     return kind < 11 ? random.pick(['', '', '  ']) : indent + createComment();
   };
   const text =

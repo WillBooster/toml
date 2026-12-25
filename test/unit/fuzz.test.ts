@@ -104,6 +104,7 @@ function edit(document: TomlDocument, random: Random): void {
     expect(lost, JSON.stringify({ after: String(document), before, path })).toEqual([]);
   }
   const message = JSON.stringify({ after: String(document), before, path });
+  expect(String(document).match(/# detached \d+\./g), message).toEqual(before.match(/# detached \d+\./g));
   expect(simplify(document.toJS()), message).toEqual(simplify(expected));
   expect(simplify(parse(String(document))), message).toEqual(simplify(expected));
   expect(simplify(readWithOracle(String(document)) as TomlTable), message).toEqual(simplify(expected));
