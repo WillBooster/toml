@@ -76,7 +76,7 @@ export class Editor {
       this.#apply([{ end: node.end, start: node.start, text }]);
       if (comments) this.set(path, data, comments);
     } else if (typeof path.at(-1) === 'number') {
-      throw createElementError(path);
+      throw createElementError(path.slice(0, -1));
     } else {
       this.delete(path);
       this.#insert(path, locate(this.tree, path), data, comments);
@@ -205,7 +205,7 @@ export class Editor {
       this.set(path, data, comments);
       return;
     } else {
-      throw createElementError(path);
+      throw createElementError(parentPath);
     }
     if (comments) this.set(path, data, comments);
   }
@@ -330,9 +330,9 @@ export class Editor {
   }
 }
 
-function createElementError(path: TomlPath): TypeError {
+function createElementError(arrayPath: TomlPath): TypeError {
   return new TypeError(
-    `Only a table can be an element of the [[array of tables]] at ${JSON.stringify(path)}. Set the whole array instead.`
+    `Only a table can be an element of the [[array of tables]] at ${JSON.stringify(arrayPath)}. Set the whole array instead.`
   );
 }
 
@@ -374,30 +374,45 @@ function keepItems(items: readonly unknown[]): { from: number }[] {
 
 /** Finds for each new item an equal current one that no other new item uses, whatever their order. */
 function matchEqualItems(current: readonly Data[], data: readonly Data[]): (number | undefined)[] {
-  const candidates = groupByContent(current);
+  const candidates = groupByContent(current.map(canonicalize));
   return data.map((value) => candidates.get(canonicalize(value))?.pop());
 }
 
 /** Finds equal current items for as many new items as possible without changing the order of either. */
 function matchInOrder(current: readonly Data[], data: readonly Data[]): (number | undefined)[] {
-  const candidates = groupByContent(current);
+  const [oldContents, newContents] = [current.map(canonicalize), data.map(canonicalize)];
+  const sources = Array.from<number | undefined>({ length: data.length });
+  // The search below takes quadratic time for many equal items, which mostly are at unchanged ends.
+  let start = 0;
+  while (start < sources.length && oldContents[start] === newContents[start]) sources[start] = start++;
+  let [oldEnd, newEnd] = [current.length, data.length];
+  while (oldEnd > start && newEnd > start && oldContents[oldEnd - 1] === newContents[newEnd - 1]) {
+    sources[--newEnd] = --oldEnd;
+  }
+
+  const candidates = groupByContent(oldContents.slice(start, oldEnd));
   // For each length, the matches of that length that end at the lowest current index.
   const matches: Match[] = [];
-  for (const [index, value] of data.entries()) {
-    for (const source of candidates.get(canonicalize(value)) ?? []) {
-      let low = 0;
-      let high = matches.length;
-      while (low < high) {
-        const middle = (low + high) >> 1;
-        if ((matches[middle] as Match).source < source) low = middle + 1;
-        else high = middle;
-      }
-      matches[low] = { index, previous: matches[low - 1], source };
+  for (const [index, content] of newContents.slice(start, newEnd).entries()) {
+    for (const source of candidates.get(content) ?? []) {
+      const length = countMatchesBefore(matches, source);
+      matches[length] = { index, previous: matches[length - 1], source };
     }
   }
-  const sources = Array.from<number | undefined>({ length: data.length });
-  for (let match = matches.at(-1); match; match = match.previous) sources[match.index] = match.source;
+  for (let match = matches.at(-1); match; match = match.previous) sources[start + match.index] = start + match.source;
   return sources;
+}
+
+/** Counts the matches with a lower source, which come first. */
+function countMatchesBefore(matches: readonly Match[], source: number): number {
+  let low = 0;
+  let high = matches.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((matches[middle] as Match).source < source) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 /** Lists the ranges of new items without a match, and of the current items between the matches around them. */
@@ -417,11 +432,10 @@ function listGaps(
   return gaps;
 }
 
-/** Maps the canonical text of the items to their indices in descending order. */
-function groupByContent(items: readonly Data[]): Map<string, number[]> {
+/** Maps the canonical texts of items to their indices in descending order. */
+function groupByContent(contents: readonly string[]): Map<string, number[]> {
   const indices = new Map<string, number[]>();
-  for (const [index, item] of [...items.entries()].toReversed()) {
-    const content = canonicalize(item);
+  for (const [index, content] of [...contents.entries()].toReversed()) {
     const group = indices.get(content);
     if (group) group.push(index);
     else indices.set(content, [index]);
