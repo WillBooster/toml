@@ -39,7 +39,7 @@ export function rewriteList(
   const { chunks, opening, tail } = splitList(text, node);
   const [closing, padding] = node.kind === 'array' ? [']', ''] : ['}', ' '];
   const lastChunk = chunks.at(-1);
-  const hasComment = entries.some((entry) => entry.comment);
+  const hasComment = entries.some((entry) => entry.comment?.trim());
   const putsNewItemsOnLines = hasComment || (lastChunk?.startsLine ?? opening.endsWith('\n'));
   const hasTrailingComma = lastChunk?.hasComma || (putsNewItemsOnLines && !lastChunk?.startsLine);
   const outerIndent = getLineIndent(text, node.start);
@@ -168,8 +168,10 @@ function createChunk(entry: ListEntry, chunks: readonly Chunk[], startsLine: boo
         text: '',
       };
   if (entry.text !== undefined) chunk.text = entry.text;
-  if (entry.comment !== undefined && entry.comment.trim() !== getComment(chunk)) {
-    chunk.afterComma = (entry.comment && ` # ${entry.comment.trim()}`) + (entry.comment || endsLine(chunk) ? eol : '');
+  const comment = entry.comment?.trim();
+  const isChanged = comment ? comment !== getComment(chunk) : (chunk.beforeComma + chunk.afterComma).includes('#');
+  if (comment !== undefined && isChanged) {
+    chunk.afterComma = (comment && ` # ${comment}`) + (comment || endsLine(chunk) ? eol : '');
     chunk.beforeComma = '';
   }
   return chunk;

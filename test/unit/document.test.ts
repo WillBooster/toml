@@ -212,7 +212,7 @@ describe('comments of elements', () => {
 
   test('are removed by an empty string', () => {
     expect(
-      edit('a = [\n  1, # one\n  2 # two\n]', (document) => {
+      edit('a = [\n  1, # one\n  2 #\n]', (document) => {
         document.set('a', [1, 2], { comments: ['', ''] });
       })
     ).toBe('a = [\n  1,\n  2\n]');
