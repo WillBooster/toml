@@ -52,8 +52,8 @@ export function toScalar(value: unknown): ScalarNode['value'] | undefined {
       return value;
     }
     case 'object': {
-      if (Array.isArray(value) || isPlainObject(value)) return undefined;
       if (value instanceof TomlDateTime) return value;
+      if (Array.isArray(value) || isPlainObject(value)) return undefined;
       if (value instanceof Date) return new TomlDateTime(value.toISOString());
     }
   }
