@@ -16,6 +16,17 @@ const IS_BARE_VALUE = Array.from({ length: 128 }, (_, code) => /[\w+\-.:]/.test(
 /** An integer with this many digits is always safe. */
 const SAFE_DIGIT_COUNT = 15;
 
+/**
+ * After this many characters, an expression skips the rest of a text. V8 runs that faster than a loop over long texts,
+ * but starting it takes longer than a loop over short ones.
+ */
+const LOOP_LENGTH = 32;
+const COMMENT_TEXT = /[^\u0000-\u0008\n-\u001F\u007F]*/y;
+const BASIC_TEXT = /[^"\\\u0000-\u0008\n-\u001F\u007F]*/y;
+const LITERAL_TEXT = /[^'\u0000-\u0008\n-\u001F\u007F]*/y;
+const MULTILINE_BASIC_TEXT = /[^"\\\u0000-\u0008\u000B-\u001F\u007F]*/y;
+const MULTILINE_LITERAL_TEXT = /[^'\u0000-\u0008\u000B-\u001F\u007F]*/y;
+
 const TIME_AFTER_SPACE = / \d{2}:[\w+\-.:]*/y;
 const UNICODE_ESCAPE = /x[\dA-Fa-f]{2}|u[\dA-Fa-f]{4}|U[\dA-Fa-f]{8}/y;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -99,29 +110,45 @@ export class Scanner {
   /** Skips a comment up to the end of its line. */
   protected skipComment(): void {
     let position = this.position + 1;
-    while (isTextCode(this.text.charCodeAt(position))) position++;
-    this.position = position;
+    const loopEnd = position + LOOP_LENGTH;
+    while (position < loopEnd && isTextCode(this.text.charCodeAt(position))) position++;
+    this.position = position < loopEnd ? position : this.#skipMatch(COMMENT_TEXT, position);
+  }
+
+  /** Returns the end of the characters that mean nothing special in a string. Those from `loopEnd` on match `pattern`. */
+  #skipText(start: number, quote: number, loopEnd: number, pattern: RegExp): number {
+    let position = start;
+    while (position < loopEnd) {
+      const code = this.text.charCodeAt(position);
+      if (code === quote || !isTextCode(code) || (code === BACKSLASH && quote === DOUBLE_QUOTE)) return position;
+      position++;
+    }
+    return this.#skipMatch(pattern, position);
+  }
+
+  /** `pattern` must be sticky and match an empty text. */
+  #skipMatch(pattern: RegExp, position: number): number {
+    pattern.lastIndex = position;
+    pattern.test(this.text);
+    return pattern.lastIndex;
   }
 
   #parseLineString(quote: number): string {
     const start = this.position;
+    const loopEnd = start + LOOP_LENGTH;
+    const pattern = quote === DOUBLE_QUOTE ? BASIC_TEXT : LITERAL_TEXT;
     let position = start + 1;
     let pieceStart = position;
     let value = '';
     while (true) {
+      position = this.#skipText(position, quote, loopEnd, pattern);
       const code = this.text.charCodeAt(position);
       if (code === quote) break;
-      if (code === BACKSLASH && quote === DOUBLE_QUOTE) {
-        value += this.slice(pieceStart, position);
-        this.position = position;
-        value += this.#parseEscape();
-        position = pieceStart = this.position;
-      } else if (isTextCode(code)) {
-        position++;
-      } else {
-        this.position = position;
-        throw this.#createStringError(start);
-      }
+      this.position = position;
+      if (code !== BACKSLASH) throw this.#createStringError(start);
+      value += this.slice(pieceStart, position);
+      value += this.#parseEscape();
+      position = pieceStart = this.position;
     }
     this.position = position + 1;
     return value + this.slice(pieceStart, position);
@@ -131,26 +158,27 @@ export class Scanner {
   #parseMultilineString(quote: number): string {
     const start = this.position;
     const delimiter = this.text.slice(start, start + 3);
-    let position = start + 3;
-    position += this.#getNewlineLength(position);
+    const loopEnd = start + LOOP_LENGTH;
+    const pattern = quote === DOUBLE_QUOTE ? MULTILINE_BASIC_TEXT : MULTILINE_LITERAL_TEXT;
+    let position = start + 3 + this.#getNewlineLength(start + 3);
     let pieceStart = position;
     let value = '';
     while (true) {
+      position = this.#skipText(position, quote, loopEnd, pattern);
       const code = this.text.charCodeAt(position);
       if (code === quote) {
         if (this.text.startsWith(delimiter, position)) break;
         position++;
-      } else if (code === BACKSLASH && quote === DOUBLE_QUOTE) {
+        continue;
+      }
+      this.position = position;
+      if (code === BACKSLASH) {
         value += this.slice(pieceStart, position);
-        this.position = position;
         value += this.#skipLineContinuation() ? '' : this.#parseEscape();
         position = pieceStart = this.position;
       } else {
-        const length = isTextCode(code) ? 1 : this.#getNewlineLength(position);
-        if (length === 0) {
-          this.position = position;
-          throw this.#createStringError(start);
-        }
+        const length = this.#getNewlineLength(position);
+        if (length === 0) throw this.#createStringError(start);
         position += length;
       }
     }
