@@ -32,6 +32,7 @@ interface OrderedMatch extends Match {
  *
  * @throws {TypeError} if a changed part with comments has an item that is still in the new list and that repeats in either list.
  */
+// code-gauge-allow functionCognitiveComplexity -- The refusal and the pairing share the same few lists.
 export function matchItems(
   oldContents: readonly string[],
   newContents: readonly string[],
@@ -60,7 +61,7 @@ export function matchItems(
     return index < newEnd ? undefined : { index: index - newEnd + oldEnd, isMoved: false };
   });
   const orderedMatches = findLongestInOrder(matches, oldContents.length, keepsLength);
-  const replacements = findReplacements(matches, orderedMatches, { newEnd, oldEnd, start });
+  const replacements = keepsLength ? [] : findReplacements(matches, orderedMatches, { newEnd, oldEnd, start });
   for (const { index, source } of matches) sources[index] = { index: source, isMoved: true };
   for (const { index, source } of [...orderedMatches, ...replacements]) {
     sources[index] = { index: source, isMoved: false };

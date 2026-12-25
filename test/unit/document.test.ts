@@ -181,6 +181,11 @@ describe('setting an array', () => {
       ['z', 'v', 'x'],
       'a = [\n\n  # group\n\n  "z", # z\n  # above y\n  "v",\n  "x" # x\n] # a\n',
     ],
+    [
+      'gives no comment of a deleted element to a new one at another index',
+      ['w', 'z', 'x'],
+      'a = [\n  "w",\n\n  # group\n\n  "z", # z\n  "x" # x\n] # a\n',
+    ],
     ['keeps comments that belong to no element', [], 'a = [\n\n  # group\n\n] # a\n'],
   ])('%s', (_, value, after) => {
     expect(

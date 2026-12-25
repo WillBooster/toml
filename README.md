@@ -113,7 +113,7 @@ changes nothing:
 - A new key goes behind the last key of its table, above the blank lines and comments that follow. A table without a
   header of its own gets one at the end of the file, or at the end of the table around it in an array of tables.
 - A new table is written with headers if the path is a single key. With a longer path, it becomes an inline table, as in
-  `key = { a = 1 }`.
+  `key = { a = 1 }`. A new element of an array of tables gets a `[[header]]`.
 - What `key = value` holds is replaced in its place. A table in another form is changed where it is. If that form cannot
   hold the new value, such as dotted keys for an empty table or `[[key]]` for a single table, it is deleted and written
   like a new one.
