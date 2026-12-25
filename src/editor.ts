@@ -106,10 +106,7 @@ export class Editor {
     }
     const blocks = [
       ...(body?.statements.filter((statement) => startsWithKeys(statement, deletedKeys)) ?? []),
-      ...getSectionsUnder(this.tree, path).map((section) => ({
-        leadStart: section.leadStart,
-        lineEnd: getContentEnd(section),
-      })),
+      ...getSectionsUnder(this.tree, path).flatMap((section) => [section, ...section.statements]),
     ];
     this.#deleteLines(
       blocks.map(({ leadStart, lineEnd }) => ({ end: skipLine(this.text, lineEnd), start: leadStart }))

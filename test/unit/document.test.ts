@@ -113,11 +113,11 @@ describe('deleting', () => {
     ],
     [
       'a table takes its subtables and dotted keys wherever they are',
-      'x = 1\n\n[a.b]\n\n[c]\n\n# sub\n[a.b.d]\ny = 1\n',
+      'x = 1\n\n[a.b]\n\n[c]\n\n# sub\n[a.b.d]\ny = 1\n\n# detached\n\nz = 1\n',
       (document) => {
         document.deleteIn(['a', 'b']);
       },
-      'x = 1\n\n[c]\n',
+      'x = 1\n\n[c]\n\n# detached\n',
     ],
     [
       'the last key deletes a table without a header, but not one with it',
