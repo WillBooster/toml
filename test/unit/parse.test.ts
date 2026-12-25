@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
-import type { TomlValue } from '../../src/index.js';
-import { parse, TomlDateTime, TomlParseError } from '../../src/index.js';
+import type { TomlTable, TomlValue } from '../../src/index.js';
+import { parse, parseDocument, TomlDateTime, TomlParseError } from '../../src/index.js';
 
 test('integers are numbers unless a number cannot hold them', () => {
   const toml = 'safe = 9007199254740991\nunsafe = -9007199254740992\nfloat = 1.0\nzero = -0';
@@ -75,15 +75,24 @@ describe('malformed input', () => {
     ['arrays', (depth) => `a = ${'['.repeat(depth - 1)}${']'.repeat(depth - 1)}`],
     ['inline tables', (depth) => `${'a = { '.repeat(depth - 1)}a = 1${' }'.repeat(depth - 1)}`],
     ['dotted keys', (depth) => `${'a.'.repeat(depth - 1)}a = 1`],
-    ['headers', (depth) => `[${'a.'.repeat(depth - 1)}a]`],
-  ])('reports %s nested more than 1000 levels deep', (_, createInput) => {
-    let depth = 0;
-    let value: TomlValue | undefined = parse(createInput(1000));
-    for (; value !== undefined && typeof value === 'object'; depth++) value = Object.values(value)[0];
-    expect(depth).toBeGreaterThanOrEqual(1000);
+    ['headers', (depth) => `[${'a.'.repeat(depth - 2)}a]\na = 1`],
+  ])('reads and edits %s nested 200 levels deep, but not deeper', (_, createInput) => {
+    const document = parseDocument(createInput(200));
+    const root = document.toJS();
+    let depth = 1;
+    let innermost: TomlTable | TomlValue[] = root;
+    for (let child = root.a; typeof child === 'object'; depth++) {
+      innermost = child as TomlTable;
+      child = Object.values(innermost)[0];
+    }
+    expect(depth).toBe(200);
+    if (Array.isArray(innermost)) innermost.push(2);
+    else innermost.b = 2;
+    document.setIn([], root);
+    expect(document.toJS()).toEqual(root);
 
-    expect(getParseError(createInput(1001)).message).toContain('1000 levels');
-    expect(getParseError(createInput(100_000)).message).toContain('1000 levels');
+    expect(getParseError(createInput(201)).message).toContain('200 levels');
+    expect(getParseError(createInput(100_000)).message).toContain('200 levels');
   });
 });
 

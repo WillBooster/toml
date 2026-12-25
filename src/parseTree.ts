@@ -16,7 +16,8 @@ import type {
 } from './tree.js';
 
 /** The deepest nesting of tables and arrays that is read and written, which keeps recursion within the call stack. */
-export const MAX_DEPTH = 1000;
+/** Editing nested values takes several times the stack of parsing, and callers can have a small stack left. */
+export const MAX_DEPTH = 200;
 const MIN_INTEGER = -(2n ** 63n);
 const MAX_INTEGER = 2n ** 63n - 1n;
 
@@ -55,7 +56,7 @@ const SIMPLE_ESCAPES = new Map([
   ['\\', '\\'],
 ]);
 
-/** Thrown when the input is not valid TOML, or nests tables and arrays more than 1000 levels deep. */
+/** Thrown when the input is not valid TOML, or nests tables and arrays more than 200 levels deep. */
 export class TomlParseError extends Error {
   override readonly name = 'TomlParseError';
   /** 0-based position in the input, in UTF-16 code units. */

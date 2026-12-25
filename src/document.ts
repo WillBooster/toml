@@ -60,9 +60,10 @@ export class TomlDocument {
    * Sets the value at the path and creates the missing tables on the way. The length of an array as the last index
    * appends to it. Setting a table or an array over an existing one changes only what differs.
    *
-   * @throws {TypeError} if TOML cannot represent the value, the path leads through another kind of value, or items
-   * are added to, moved in, or deleted from an array or inline table in another layout than those that the README names. The
-   * same applies to setting comments.
+   * @throws {TypeError} if TOML cannot represent the value, or the path leads through another kind of value. Also if the
+   * edit is one of those that the README names as unsupported: changing more than single items, or comments, in a list
+   * with mixed line breaks, repeating a value among elements with comments, and comments in an existing
+   * `[[array of tables]]`.
    * @throws {RangeError} if a number or an index is out of range, or the value is nested too deeply.
    */
   setIn(path: TomlPath, value: unknown, options: SetOptions = {}): void {

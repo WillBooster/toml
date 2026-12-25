@@ -23,7 +23,7 @@ This package maintains only what WillBooster uses:
 - It reads [TOML 1.1](https://toml.io/en/v1.1.0), which includes TOML 1.0, and writes only syntax that is also valid in
   TOML 1.0.
 - Malformed input throws an error with its position. The parser never guesses.
-- Parsing takes time linear in the length of the input, and tables and arrays may be nested up to 1000 levels deep.
+- Parsing takes time linear in the length of the input, and tables and arrays may be nested up to 200 levels deep.
 - There are no runtime dependencies.
 
 Streaming, `Temporal` objects, and access to comments and syntax nodes are out of scope.
