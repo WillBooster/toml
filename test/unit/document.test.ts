@@ -247,10 +247,10 @@ describe('setting an array', () => {
       })
     ).toBe('# 4\n[[a]]\nx = 4\n\n# 2\n[[a]]\nx = 2\ny = 1\n\n# 3\n[[a]]\nx = 3\n\n# 1\n[[a]]\nx = 1\n');
     expect(
-      edit('# 1\n[[a]]\nx = 1 # x\n# s\n[a.s]\n\n[b]\n# t\n[a.t]\n\n[[a]]\nx = 2\n', (document) => {
+      edit('# 1\n[[a]]\nx = 1 # x\n\n\n# s\n[a.s]\n\n[b]\n# t\n[a.t]\n\n[[a]]\nx = 2\n', (document) => {
         document.set('a', [{ x: 2 }, { s: {}, t: {}, x: 1 }]);
       })
-    ).toBe('[b]\n\n[[a]]\nx = 2\n\n# 1\n[[a]]\nx = 1 # x\n# s\n[a.s]\n\n# t\n[a.t]\n');
+    ).toBe('[b]\n\n[[a]]\nx = 2\n\n# 1\n[[a]]\nx = 1 # x\n\n\n# s\n[a.s]\n\n# t\n[a.t]\n');
   });
 });
 

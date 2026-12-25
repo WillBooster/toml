@@ -325,8 +325,8 @@ export class Editor {
   #copyLines(blocks: readonly (Section | Statement)[]): string {
     const lines = blocks.map(({ leadStart, lineEnd }, index) => {
       const previous = blocks[index - 1];
-      const isApart = previous && leadStart > skipLine(this.text, previous.lineEnd);
-      return (isApart ? this.#style.eol : '') + this.text.slice(leadStart, lineEnd) + this.#style.eol;
+      const gap = previous ? this.text.slice(skipLine(this.text, previous.lineEnd), leadStart) : '';
+      return (gap.trim() === '' ? gap : this.#style.eol) + this.text.slice(leadStart, lineEnd) + this.#style.eol;
     });
     return lines.join('');
   }
