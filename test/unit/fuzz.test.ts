@@ -178,7 +178,7 @@ function createValue(random: Random, depth: number): TomlValue {
 }
 
 function mutate(text: string, random: Random): string {
-  // By code point, because smol-toml accepts lone surrogates.
+  // oxlint-disable-next-line typescript/no-misused-spread -- Splitting surrogate pairs would make inputs that only smol-toml accepts.
   const characters = [...text];
   const start = random.integer(characters.length + 1);
   const inserted = random.text(
