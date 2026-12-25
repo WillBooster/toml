@@ -274,6 +274,15 @@ test.each<[string, (document: TomlDocument) => void, new () => Error]>([
   ],
   ['an array with an unclear choice of equal elements', (document) => document.set('d', [0, 2, 2, 3]), TypeError],
   ['comments in an array of tables', (document) => document.set('r', [{}, 1], { comments: ['x'] }), TypeError],
+  [
+    'a path of more than 200 keys',
+    (document) =>
+      document.setIn(
+        Array.from({ length: 201 }, () => 'x'),
+        1
+      ),
+    RangeError,
+  ],
   ['an index beyond the end', (document) => document.setIn(['c', 3], 1), RangeError],
   ['an undefined value', (document) => document.set('a', undefined), TypeError],
   ['a root that is not a table', (document) => document.setIn([], [1]), TypeError],

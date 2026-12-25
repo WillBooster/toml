@@ -16,6 +16,7 @@ const MAX_INTEGER = 2n ** 63n;
 
 /** Checks and copies a value to write. `depth` is the number of keys and indices that lead to it. */
 export function toData(value: unknown, depth: number): Data {
+  assertDepth(depth);
   switch (typeof value) {
     case 'string': {
       return assertWellFormed(value);
@@ -50,7 +51,6 @@ function toTableData(value: object, depth: number): TableData {
   const table: TableData = new Map();
   for (const [key, child] of Object.entries(value) as [string, unknown][]) {
     if (child === undefined) continue;
-    assertDepth(depth + 1);
     table.set(assertWellFormed(key), toData(child, depth + 1));
   }
   return table;
