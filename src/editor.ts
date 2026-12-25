@@ -157,6 +157,7 @@ export class Editor {
     }
   }
 
+  // code-gauge-allow functionCognitiveComplexity -- The nesting is the two ways to change the tables of each gap.
   #setTableArray(path: TomlPath, node: TableArrayNode, data: readonly TableData[]): void {
     const current = node.items.map((item) => nodeToData(item.node));
     // From the end, so that the indices of the tables still to be changed stay valid.
