@@ -81,13 +81,14 @@ function expectLinearTime<T>(createInput: (size: number) => T, run: (input: T) =
   expect(Array.from({ length: 10 }).some(isLinear)).toBe(true);
 }
 
-/** The fastest of several runs, which other processes disturb the least. */
+/** The fastest of several runs in milliseconds of CPU time, which other processes disturb less than elapsed time. */
 function measure(run: () => void): number {
   return Math.min(
     ...Array.from({ length: 5 }, () => {
-      const start = performance.now();
+      const start = process.cpuUsage();
       run();
-      return performance.now() - start;
+      const { system, user } = process.cpuUsage(start);
+      return (system + user) / 1000;
     })
   );
 }

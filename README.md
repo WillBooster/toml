@@ -122,10 +122,11 @@ changes nothing:
 - New text follows the indentation and line breaks around it.
 
 A comment belongs to a key, table, or element if it is on the same line, or on the lines directly above. It stays there
-when neighbors change, and is deleted with it. Adding, replacing, or deleting items of an array or inline table throws
-`TypeError` if the comma of an item is on a later line than the item and a comment is before the comma on another line
-than the item, or behind the comma, because it is unclear what such a comment belongs to. Deleting the last key of a table that has no header, such as `a` in
+when neighbors change, and is deleted with it. Deleting the last key of a table that has no header, such as `a` in
 `a.b = 1`, deletes the table too, and so does deleting the last table of an array of tables.
+
+Replacing items works in every array and inline table. Adding, moving, or deleting them, and setting comments, throws
+`TypeError` unless the list is on one line, or has a line for each item together with its comma.
 
 An edit that throws leaves the document as it was. Each changed key reads the whole text again, so generate files with
 many keys with `stringify` instead of adding key by key.

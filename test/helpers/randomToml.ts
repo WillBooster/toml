@@ -27,8 +27,11 @@ const SCALARS = [
   '1979-05-27T07:32:00.123456-07:00',
 ];
 
-/** Returns TOML that uses every kind of layout. It can be invalid because keys and headers may repeat. */
-export function createToml(random: Random): string {
+/**
+ * Returns TOML that uses every kind of layout. It can be invalid because keys and headers may repeat. Edits reject lists
+ * with mixed line breaks.
+ */
+export function createToml(random: Random, hasMixedLists: boolean): string {
   let commentCount = 0;
   const createComment = (): string => `# comment ${commentCount++}.`;
   const pickSpace = (): string => random.pick(['', ' ', ' ', '  ', '\t']);
@@ -44,26 +47,31 @@ export function createToml(random: Random): string {
       isArray ? createValue(depth + 1) : createPair(depth + 1)
     );
     const [opening, closing] = isArray ? ['[', ']'] : ['{', '}'];
-    const createBreak = random.pick([
-      pickSpace,
-      () =>
-        random.pick([
-          '',
-          ' ',
-          '\n  ',
-          ` ${createComment()}\n  `,
-          `\n\n  ${createComment()}\n  `,
-          `\n  ${createComment()}\n\n `,
-        ]),
-      () => random.pick(['\n    ', '\n    ', ` ${createComment()}\n    `]),
-    ]);
     const hasLastComma = random.integer(2) === 0;
-    // Edits reject further comments around a comma on a later line than its item, hence the line break after it.
-    const createComma = (): string => random.pick([',', ',', ',', ' ,', ` ${createComment()}\n  ,\n`]);
-    const body = items
-      .map((item, index) => createBreak() + item + (index < items.length - 1 || hasLastComma ? createComma() : ''))
-      .join('');
-    return opening + body + createBreak() + closing;
+    const join = (createStart: () => string, createComma: () => string, createEnd: () => string): string =>
+      items
+        .map(
+          (item, i) => createStart() + item + (i < items.length - 1 || hasLastComma ? createComma() : '') + createEnd()
+        )
+        .join('');
+
+    const layout = random.integer(hasMixedLists ? 3 : 2);
+    if (layout === 0)
+      return opening + join(pickSpace, () => random.pick([',', ' ,']), pickSpace) + pickSpace() + closing;
+    if (layout === 1) {
+      const endLine = (): string => `${random.pick(['', '', '  ', ` ${createComment()}`])}\n`;
+      const createLinesAbove = (): string =>
+        random.pick(['', '', '\n', `  ${createComment()}\n`, `\n  ${createComment()}\n`, `  ${createComment()}\n\n`]);
+      const body = join(
+        () => `${createLinesAbove()}  `,
+        () => random.pick([',', ',', ' ,']),
+        endLine
+      );
+      return opening + endLine() + body + createLinesAbove() + random.pick(['', '  ']) + closing;
+    }
+    const createBreak = (): string =>
+      random.pick(['', ' ', '\n  ', ` ${createComment()}\n  `, `\n\n  ${createComment()}\n  `]);
+    return opening + join(createBreak, () => `${createBreak()},`, createBreak) + closing;
   }
 
   const createLine = (): string => {

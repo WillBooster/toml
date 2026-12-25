@@ -3,7 +3,7 @@ import { canonicalize, nodeToData } from './data.js';
 import type { FormatStyle } from './format.js';
 import { formatKeys, formatTable, formatValue, isTableArray } from './format.js';
 import type { ListEntry } from './list.js';
-import { getItemIndent, getLineIndent, rewriteList } from './list.js';
+import { getLineIndent, rewriteList } from './list.js';
 import { getChild, getContentStart, parseTree } from './parseTree.js';
 import type {
   ArrayNode,
@@ -130,7 +130,6 @@ export class Editor {
     const sources = matchEqualItems(current, data);
     const entries: ListEntry[] = sources.map((from, index) => ({ comment: comments?.[index], from }));
     const keptItems = new Set(sources);
-    const indent = getItemIndent(this.text, node);
     for (const { oldStart, oldEnd, newStart, newEnd } of listGaps(sources, current.length)) {
       const isReplaced =
         oldEnd - oldStart === newEnd - newStart &&
@@ -143,11 +142,23 @@ export class Editor {
         if ((Array.isArray(replaced) && Array.isArray(value)) || (replaced instanceof Map && value instanceof Map)) {
           this.set([...path, entry.from as number], value);
         } else {
-          entry.text = formatValue(value, indent, this.#style);
+          entry.format = (indent) => formatValue(value, indent, this.#style);
         }
       }
     }
-    this.#rewriteList(locate(this.tree, path).node as ArrayNode, entries);
+    const list = locate(this.tree, path).node as ArrayNode;
+    if (
+      entries.length === list.items.length &&
+      entries.every(({ comment, from }, i) => from === i && comment === undefined)
+    ) {
+      const patches = list.items.map(({ end, start }, index): Patch => {
+        const text = entries[index]?.format?.(getLineIndent(this.text, start)) ?? this.text.slice(start, end);
+        return { end, start, text };
+      });
+      this.#apply(patches);
+    } else {
+      this.#rewriteList(list, entries);
+    }
   }
 
   #setTableArray(path: TomlPath, node: TableArrayNode, data: readonly TableData[]): void {
@@ -196,8 +207,8 @@ export class Editor {
     } else if (rest[0] !== parent.items.length) {
       throw new RangeError(`Cannot leave a gap in the array at ${JSON.stringify(parentPath)}.`);
     } else if (parent.kind === 'array') {
-      const text = this.#formatNested(rest.slice(1), data, getItemIndent(this.text, parent));
-      this.#rewriteList(parent, [...keepItems(parent.items), { text }]);
+      const format = (indent: string): string => this.#formatNested(rest.slice(1), data, indent);
+      this.#rewriteList(parent, [...keepItems(parent.items), { format }]);
     } else if (rest.length === 1 && data instanceof Map) {
       this.#insertTable(parentPath, parent.items.length, data);
     } else if (typeof rest[1] === 'string') {
@@ -232,7 +243,7 @@ export class Editor {
       const keys = [...dottedKeys, ...names];
       const entries: ListEntry[] = keepItems(body.statements);
       const lastIndex = body.statements.findLastIndex((statement) => startsWithKeys(statement, dottedKeys));
-      entries.splice(lastIndex + 1, 0, { text: formatPair(keys, getItemIndent(this.text, body)) });
+      entries.splice(lastIndex + 1, 0, { format: (indent) => formatPair(keys, indent) });
       this.#rewriteList(body, entries);
     } else if (body && (names.length === 1 || dottedKeys.length > 0)) {
       this.#insertStatement(body, dottedKeys, (indent) => formatPair([...dottedKeys, ...names], indent));

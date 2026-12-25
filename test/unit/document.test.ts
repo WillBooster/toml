@@ -137,8 +137,8 @@ describe('deleting', () => {
       '[d]\n',
     ],
     [
-      'elements keeps the commas and spaces of the others',
-      'a = [ 1, 2, 3 ]\nb = {x = 1}\nc = [\n  1, # one\n  # two\n  2,\n  3 # three\n]\n',
+      'elements keeps the commas, spaces, and comments of the others',
+      'a = [ 1, 2, 3 ]\nb = {x = 1}\nc = [\n\n  # group\n\n  1, # one\n  # two\n  2,\n  3 # three\n]\n',
       (document) => {
         document.deleteIn(['a', 0]);
         document.deleteIn(['a', 1]);
@@ -146,7 +146,7 @@ describe('deleting', () => {
         document.deleteIn(['c', 2]);
         document.deleteIn(['c', 0]);
       },
-      'a = [ 2 ]\nb = {}\nc = [\n  # two\n  2\n]\n',
+      'a = [ 2 ]\nb = {}\nc = [\n\n  # group\n\n  # two\n  2\n]\n',
     ],
   ])('%s', (_, before, change, after) => {
     expect(edit(before, change)).toBe(after);
@@ -187,12 +187,12 @@ describe('setting an array', () => {
 
   test.each<[string, string, (document: TomlDocument) => void, string]>([
     [
-      'keeps the closing bracket on its line',
-      'a = [\n  1, 2,\n]\n',
+      'replaces elements in any layout',
+      'a = [1, 2 # 2\n  , 3]\n',
       (document) => {
-        document.setIn(['a', 2], 3);
+        document.set('a', [0, 2, ['x']]);
       },
-      'a = [\n  1, 2,\n  3,\n]\n',
+      'a = [0, 2 # 2\n  , ["x"]]\n',
     ],
     [
       'indents the lines of a new element like the others',
@@ -267,7 +267,11 @@ test.each<[string, (document: TomlDocument) => void, new () => Error]>([
   ['an index in a table', (document) => document.setIn(['t', 0], 1), TypeError],
   ['another value in an array of tables', (document) => document.setIn(['r', 0], 1), TypeError],
   ['another value appended to an array of tables', (document) => document.setIn(['r', 1], 1), TypeError],
-  ['a comment between an element and its comma', (document) => document.deleteIn(['c', 0]), TypeError],
+  [
+    'the deletion of an element in an array with mixed line breaks',
+    (document) => document.deleteIn(['c', 0]),
+    TypeError,
+  ],
   ['an index beyond the end', (document) => document.setIn(['c', 3], 1), RangeError],
   ['an undefined value', (document) => document.set('a', undefined), TypeError],
   ['a root that is not a table', (document) => document.setIn([], [1]), TypeError],

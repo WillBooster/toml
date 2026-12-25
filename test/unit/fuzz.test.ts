@@ -17,7 +17,7 @@ test(
     const random = createRandom(1);
     let acceptedCount = 0;
     for (let i = 0; i < CASE_COUNT * 2; i++) {
-      const toml = random.integer(3) === 0 ? mutate(createToml(random), random) : createToml(random);
+      const toml = random.integer(3) === 0 ? mutate(createToml(random, true), random) : createToml(random, true);
       const expected = readWithOracle(toml);
       const actual = tryParse(toml);
       // smol-toml accepts some malformed dates, such as `1979-05-:7`.
@@ -51,7 +51,7 @@ test(
     const random = createRandom(3);
     let editCount = 0;
     while (editCount < CASE_COUNT) {
-      const toml = createToml(random);
+      const toml = createToml(random, false);
       if (!tryParse(toml)) continue;
       const document = parseDocument(toml);
       expect(String(document)).toBe(toml);
