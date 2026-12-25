@@ -15,8 +15,10 @@ import type {
   ValueNode,
 } from './tree.js';
 
-/** The deepest nesting of tables and arrays that is read and written, which keeps recursion within the call stack. */
-/** Editing nested values takes several times the stack of parsing, and callers can have a small stack left. */
+/**
+ * The deepest nesting of tables and arrays that is read and written, which keeps recursion within the call stack.
+ * Editing nested values takes several times the stack of parsing, and callers can have a small stack left.
+ */
 export const MAX_DEPTH = 200;
 const MIN_INTEGER = -(2n ** 63n);
 const MAX_INTEGER = 2n ** 63n - 1n;
