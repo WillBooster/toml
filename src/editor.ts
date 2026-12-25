@@ -3,7 +3,8 @@ import { canonicalize, nodeToData } from './data.js';
 import type { FormatStyle } from './format.js';
 import { formatKeys, formatTable, formatValue, isTableArray } from './format.js';
 import type { ListEntry } from './list.js';
-import { getLineIndent, rewriteList } from './list.js';
+import { getItemTexts, getLineIndent, rewriteList } from './list.js';
+import { matchItems } from './match.js';
 import { getChild, getContentStart, parseTree } from './parseTree.js';
 import type {
   ArrayNode,
@@ -27,16 +28,6 @@ interface Location {
   /** The keys that lead to the node from the header or inline table around it, if the node is a dotted table. */
   dottedKeys: string[];
 }
-
-/** An equal pair of a current and a new item, linked to the pair before it. */
-interface Match {
-  source: number;
-  index: number;
-  previous?: Match;
-}
-
-/** Up to this number of pairs of equal items, the search for unchanged items tries all of them. */
-const MAX_COMPARISONS = 1_000_000;
 
 interface Patch {
   start: number;
@@ -72,8 +63,8 @@ export class Editor {
       this.#setArray(path, node, data, comments);
     } else if (node.kind === 'table' && data instanceof Map) {
       this.#setTable(path, node, data);
-    } else if (node.kind === 'tableArray' && isTableArray(data) && !comments) {
-      this.#setTableArray(path, node, data);
+    } else if (node.kind === 'tableArray' && isTableArray(data)) {
+      this.#setTableArray(path, node, data, comments);
     } else if ('start' in node) {
       const text = formatValue(data, getLineIndent(this.text, node.start), this.#style);
       this.#apply([{ end: node.end, start: node.start, text }]);
@@ -130,7 +121,7 @@ export class Editor {
   // code-gauge-allow functionCognitiveComplexity -- The nesting is a loop over the items of each gap.
   #setArray(path: TomlPath, node: ArrayNode, data: readonly Data[], comments?: Comments): void {
     const current = node.items.map((item) => nodeToData(item.node));
-    const sources = matchItems(current.map(canonicalize), data.map(canonicalize));
+    const sources = matchItems(current.map(canonicalize), data.map(canonicalize), getItemTexts(this.text, node), false);
     const entries: ListEntry[] = sources.map((from, index) => ({ comment: comments?.[index], from }));
     const keptItems = new Set(sources);
     for (const { oldStart, oldEnd, newStart, newEnd } of listGaps(sources, current.length)) {
@@ -164,13 +155,13 @@ export class Editor {
     }
   }
 
-  #setTableArray(path: TomlPath, node: TableArrayNode, data: readonly TableData[]): void {
+  #setTableArray(path: TomlPath, node: TableArrayNode, data: readonly TableData[], comments?: Comments): void {
+    if (comments) throw new TypeError(`Cannot set comments in the [[array of tables]] at ${JSON.stringify(path)}.`);
     const current = node.items.map((item) => nodeToData(item.node));
     // From the end, so that the indices of the tables still to be changed stay valid.
-    for (const { oldStart, oldEnd, newStart, newEnd } of listGaps(
-      matchInOrder(current.map(canonicalize), data.map(canonicalize)),
-      current.length
-    ).toReversed()) {
+    const texts = getTableTexts(this.text, this.tree, path, current.length);
+    const sources = matchItems(current.map(canonicalize), data.map(canonicalize), texts, true);
+    for (const { oldStart, oldEnd, newStart, newEnd } of listGaps(sources, current.length).toReversed()) {
       const newTables = data.slice(newStart, newEnd);
       if (newTables.length === oldEnd - oldStart) {
         for (const [index, table] of newTables.entries()) this.set([...path, oldStart + index], table);
@@ -370,6 +361,15 @@ function getSectionsUnder(tree: Tree, path: TomlPath): Section[] {
   return tree.sections.filter((section) => path.every((key, i) => section.path[i] === key));
 }
 
+/** Returns the text of each table in an array of tables, including its subtables and comments. */
+function getTableTexts(text: string, tree: Tree, path: TomlPath, count: number): string[] {
+  const texts = Array.from({ length: count }, () => '');
+  for (const section of getSectionsUnder(tree, path)) {
+    texts[section.path[path.length] as number] += `${text.slice(section.leadStart, getContentEnd(section)).trim()}\n`;
+  }
+  return texts;
+}
+
 function getContentEnd(section: Section): number {
   return section.statements.at(-1)?.lineEnd ?? section.lineEnd;
 }
@@ -384,89 +384,6 @@ function startsWithKeys(statement: Statement, keys: readonly string[]): boolean 
 
 function keepItems(items: readonly unknown[]): { from: number }[] {
   return items.map((_, from) => ({ from }));
-}
-
-/**
- * Finds for each new item an equal current one that no other new item uses. Among equal items, those at an unchanged
- * index come first if the length is the same, and those in an unchanged order otherwise.
- */
-function matchItems(oldContents: readonly string[], newContents: readonly string[]): (number | undefined)[] {
-  const sources =
-    oldContents.length === newContents.length
-      ? newContents.map((content, index) => (content === oldContents[index] ? index : undefined))
-      : matchInOrder(oldContents, newContents);
-  const used = new Set(sources);
-  const candidates = groupByContent(oldContents);
-  for (const [content, group] of candidates) {
-    const unused = group.filter((source) => !used.has(source));
-    candidates.set(content, unused);
-  }
-  const filled = sources.map((source, index) => source ?? candidates.get(newContents[index] as string)?.pop());
-  return oldContents.length === newContents.length ? filled : sortEqualItems(filled, newContents);
-}
-
-/** Gives the current items with the same content to the new ones in their order. */
-function sortEqualItems(sources: readonly (number | undefined)[], contents: readonly string[]): (number | undefined)[] {
-  const sorted = [...sources];
-  for (const group of groupByContent(contents).values()) {
-    const indices = group.filter((index) => sources[index] !== undefined);
-    const ordered = indices.map((index) => sources[index] as number).toSorted((a, b) => b - a);
-    for (const [i, index] of indices.entries()) sorted[index] = ordered[i];
-  }
-  return sorted;
-}
-
-/** Finds equal current items for as many new items as possible without changing the order of either. */
-function matchInOrder(oldContents: readonly string[], newContents: readonly string[]): (number | undefined)[] {
-  const sources = Array.from<number | undefined>({ length: newContents.length });
-  let start = 0;
-  while (start < sources.length && oldContents[start] === newContents[start]) sources[start] = start++;
-  let [oldEnd, newEnd] = [oldContents.length, newContents.length];
-  while (oldEnd > start && newEnd > start && oldContents[oldEnd - 1] === newContents[newEnd - 1]) {
-    sources[--newEnd] = --oldEnd;
-  }
-
-  const candidates = groupByContent(oldContents.slice(start, oldEnd));
-  const newItems = newContents.slice(start, newEnd);
-  const pairCount = newItems.reduce((count, content) => count + (candidates.get(content)?.length ?? 0), 0);
-  // Trying more pairs could take quadratic time.
-  const maxShift = pairCount > MAX_COMPARISONS ? Math.ceil(MAX_COMPARISONS / newItems.length) : Infinity;
-  // How many new items with the same content came before.
-  const ranks = new Map<string, number>();
-  // For each length, the matches of that length that end at the lowest current index.
-  const matches: Match[] = [];
-  for (const [index, content] of newItems.entries()) {
-    const group = candidates.get(content) ?? [];
-    const rank = ranks.get(content) ?? 0;
-    ranks.set(content, rank + 1);
-    const center = group.length - 1 - rank;
-    for (const source of group.slice(Math.max(center - maxShift, 0), Math.max(center + maxShift + 1, 0))) {
-      const length = countMatchesBefore(matches, source);
-      matches[length] = { index, previous: matches[length - 1], source };
-    }
-  }
-  let next = oldEnd;
-  for (let match = matches.at(-1); match; match = match.previous) {
-    const index = start + match.index;
-    const previous = start + (match.previous?.source ?? -1);
-    // Of equal items, prefer the one at an unchanged index.
-    const stays = previous < index && index < next && oldContents[index] === newContents[index];
-    next = stays ? index : start + match.source;
-    sources[index] = next;
-  }
-  return sources;
-}
-
-/** Counts the matches with a lower source, which come first. */
-function countMatchesBefore(matches: readonly Match[], source: number): number {
-  let low = 0;
-  let high = matches.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if ((matches[middle] as Match).source < source) low = middle + 1;
-    else high = middle;
-  }
-  return low;
 }
 
 /** Lists the ranges of new items without a match, and of the current items between the matches around them. */
@@ -484,17 +401,6 @@ function listGaps(
     newStart = index + 1;
   }
   return gaps;
-}
-
-/** Maps the canonical texts of items to their indices in descending order. */
-function groupByContent(contents: readonly string[]): Map<string, number[]> {
-  const indices = new Map<string, number[]>();
-  for (const [index, content] of [...contents.entries()].toReversed()) {
-    const group = indices.get(content);
-    if (group) group.push(index);
-    else indices.set(content, [index]);
-  }
-  return indices;
 }
 
 /** Skips the comment at the top of a text without keys above the first header, if a blank line ends the comment. */

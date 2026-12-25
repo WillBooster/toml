@@ -188,11 +188,11 @@ describe('setting an array', () => {
   test.each<[string, string, (document: TomlDocument) => void, string]>([
     [
       'replaces elements in any layout',
-      'a = [1, 1 # 1\n  , 2]\n',
+      'a = [1, 2 # 2\n  , 3]\n',
       (document) => {
-        document.set('a', [3, 1, 4], { comments: [undefined] });
+        document.set('a', [0, 2, 4], { comments: [undefined] });
       },
-      'a = [3, 1 # 1\n  , 4]\n',
+      'a = [0, 2 # 2\n  , 4]\n',
     ],
     [
       'indents the lines of a new element like the others',
@@ -272,6 +272,8 @@ test.each<[string, (document: TomlDocument) => void, new () => Error]>([
     (document) => document.deleteIn(['c', 0]),
     TypeError,
   ],
+  ['an array with an unclear choice of equal elements', (document) => document.set('d', [0, 1, 0]), TypeError],
+  ['comments in an array of tables', (document) => document.set('r', [{}], { comments: ['x'] }), TypeError],
   ['an index beyond the end', (document) => document.setIn(['c', 3], 1), RangeError],
   ['an undefined value', (document) => document.set('a', undefined), TypeError],
   ['a root that is not a table', (document) => document.setIn([], [1]), TypeError],
@@ -280,11 +282,11 @@ test.each<[string, (document: TomlDocument) => void, new () => Error]>([
   ['more comments than elements', (document) => document.set('a', [], { comments: ['x'] }), TypeError],
   ['a comment with a line break', (document) => document.set('a', [1], { comments: ['x\ny'] }), TypeError],
 ])('rejects %s and stays as it was', (_, change, errorClass) => {
-  const document = parseDocument('a = 1\nc = [1\n# c\n, 2]\n[t]\n[[r]]\n');
+  const document = parseDocument('a = 1\nc = [1\n# c\n, 2]\nd = [\n1, # x\n1,\n2,\n]\n[t]\n[[r]]\n');
   expect(() => {
     change(document);
   }).toThrow(errorClass);
-  expect(String(document)).toBe('a = 1\nc = [1\n# c\n, 2]\n[t]\n[[r]]\n');
+  expect(String(document)).toBe('a = 1\nc = [1\n# c\n, 2]\nd = [\n1, # x\n1,\n2,\n]\n[t]\n[[r]]\n');
 });
 
 function edit(before: string, change: (document: TomlDocument) => void): string {

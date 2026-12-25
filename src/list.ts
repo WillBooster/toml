@@ -117,7 +117,32 @@ function breakLines({ chunks, opening }: List, indent: string, eol: string): Lis
   };
 }
 
+/** Returns the text of each item with its comments. */
+export function getItemTexts(text: string, node: ArrayNode): string[] {
+  return splitItems(text, node).chunks.map((chunk) =>
+    [chunk.lead.trim(), chunk.text, chunk.beforeComma.trim(), chunk.afterComma.trim()].join('\n')
+  );
+}
+
 function splitList(text: string, node: ArrayNode | InlineTableNode): List {
+  const { chunks, opening, tail } = splitItems(text, node);
+  const isOnLines =
+    opening.endsWith('\n') &&
+    chunks.every(({ afterComma, beforeComma }) => afterComma.endsWith('\n') && !beforeComma.includes('\n'));
+  const isOnOneLine = ![
+    opening,
+    tail,
+    ...chunks.flatMap(({ afterComma, beforeComma, detached, lead }) => [detached, lead, beforeComma, afterComma]),
+  ].some((piece) => piece.includes('\n'));
+  if (!isOnLines && !isOnOneLine) {
+    throw new TypeError(
+      `Cannot edit the ${node.kind === 'array' ? 'array' : 'inline table'} at offset ${node.start} because of its line breaks. Put it on one line, or put the opening bracket, each item with its comma, and the closing bracket on lines of their own.`
+    );
+  }
+  return { chunks, isOnLines, opening, tail };
+}
+
+function splitItems(text: string, node: ArrayNode | InlineTableNode): Omit<List, 'isOnLines'> {
   let position = skipLineRest(text, node.start + 1);
   const opening = text.slice(node.start, position);
   const chunks = (node.kind === 'array' ? node.items : node.statements).map((item): Chunk => {
@@ -138,21 +163,7 @@ function splitList(text: string, node: ArrayNode | InlineTableNode): List {
     };
   });
   const tail = text.slice(position, node.end - 1);
-
-  const isOnLines =
-    opening.endsWith('\n') &&
-    chunks.every(({ afterComma, beforeComma }) => afterComma.endsWith('\n') && !beforeComma.includes('\n'));
-  const isOnOneLine = ![
-    opening,
-    tail,
-    ...chunks.flatMap(({ afterComma, beforeComma, detached, lead }) => [detached, lead, beforeComma, afterComma]),
-  ].some((piece) => piece.includes('\n'));
-  if (!isOnLines && !isOnOneLine) {
-    throw new TypeError(
-      `Cannot edit the ${node.kind === 'array' ? 'array' : 'inline table'} at offset ${node.start} because of its line breaks. Put it on one line, or put the opening bracket, each item with its comma, and the closing bracket on lines of their own.`
-    );
-  }
-  return { chunks, isOnLines, opening, tail };
+  return { chunks, opening, tail };
 }
 
 /** Assigns the detached comments of deleted items to the next kept item, or to the tail. */
