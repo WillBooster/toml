@@ -23,6 +23,8 @@ beforeAll(() => {
   const packageDirPath = path.join(consumerDirPath, 'node_modules/@willbooster/toml');
   fs.rmSync(consumerDirPath, { force: true, recursive: true });
   fs.mkdirSync(packageDirPath, { recursive: true });
+  // Without it, the package name resolves to this repository's own package.json instead of the packed files.
+  fs.writeFileSync(path.join(consumerDirPath, 'package.json'), '{"type":"module"}');
   run('bun', ['run', 'build'], rootDirPath);
   run('bun', ['pm', 'pack', '--ignore-scripts', '--filename', path.join(consumerDirPath, 'package.tgz')], rootDirPath);
   run('tar', ['-xzf', 'package.tgz', '-C', packageDirPath, '--strip-components=1'], consumerDirPath);
