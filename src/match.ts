@@ -16,6 +16,7 @@ interface OrderedMatch extends Match {
  *
  * @throws {TypeError} if a changed part with comments has an item that is still in the new list and that repeats in either list.
  */
+// code-gauge-allow functionCognitiveComplexity -- The refusal and the pairing share the same few lists.
 export function matchItems(
   oldContents: readonly string[],
   newContents: readonly string[],
