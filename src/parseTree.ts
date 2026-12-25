@@ -1,6 +1,6 @@
 /* oxlint-disable unicorn/prefer-code-point -- All comparisons are with ASCII characters, for which `charCodeAt` is faster. */
 import type { ContainerComments } from './comments.js';
-import { createComments, getComments, moveArrayComments, stripBlankLine } from './comments.js';
+import { createComments, getComments, moveArrayComments, rememberItems, stripBlankLine } from './comments.js';
 import type { TomlTable, TomlValue } from './data.js';
 import { MAX_DEPTH, setProperty } from './data.js';
 import type { TomlParseError } from './error.js';
@@ -81,10 +81,7 @@ class Parser extends Scanner {
       throw this.createError('Invalid lone surrogate', this.text.search(/\p{Surrogate}/u));
     }
     this.#parseLines(root, root, root.body as Section, this.text.length);
-    for (const array of this.#tableArrays) {
-      const comments = getComments(array);
-      if (comments) comments.items = [...array];
-    }
+    for (const array of this.#tableArrays) if (getComments(array)) rememberItems(array, [...array]);
   }
 
   parseAppended(root: BlockTableNode, start: number): void {

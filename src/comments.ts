@@ -18,7 +18,7 @@ export interface ContainerComments {
   head?: CommentLines;
   /** At the end of the file, separated from the last table. */
   foot?: CommentLines;
-  /** What an array contained when it was read, to notice later that elements moved. */
+  /** What an array with comments at its elements contained when it was read, to notice later that they moved. */
   items?: readonly TomlValue[];
 }
 
@@ -47,7 +47,15 @@ export function createComments(container: TomlTable | TomlValue[]): ContainerCom
 /** Hands the comments of an array to a copy, and remembers what the copy contains. */
 export function moveArrayComments(items: readonly TomlValue[], copy: readonly TomlValue[]): void {
   const comments = commentsByContainer.get(items);
-  if (comments) commentsByContainer.set(copy, { ...comments, items });
+  if (!comments) return;
+  commentsByContainer.set(copy, comments);
+  rememberItems(copy, items);
+}
+
+/** `items` is a copy of what the array contains, which is kept only if comments at elements depend on it. */
+export function rememberItems(array: readonly TomlValue[], items: readonly TomlValue[]): void {
+  const comments = commentsByContainer.get(array);
+  if (comments && comments.entries.size > 0) comments.items = items;
 }
 
 /**
