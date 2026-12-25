@@ -119,7 +119,7 @@ changes nothing:
   inserted. This holds for arrays of tables too, except that tables that move are written again.
 - The length of an array as the last index appends an element. An element of an array of tables can only be a table: set
   the whole array to write other values, which deletes the comments in its tables.
-- New text follows the indentation and line breaks around it.
+- New text follows the indentation around it and uses the kind of line break (LF or CRLF) that the file uses first.
 
 A comment belongs to a key, table, or element if it is on the same line, or on the lines directly above. It stays there
 when neighbors change, and is deleted with it. Deleting the last key of a table that has no header, such as `a` in
