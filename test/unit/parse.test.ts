@@ -96,6 +96,27 @@ describe('malformed input', () => {
   });
 });
 
+test.each([
+  ['a basic string', 'a = "', '"'],
+  ['a literal string', "a = '", "'"],
+  ['a multi-line basic string', 'a = """', '"""'],
+  ['a multi-line literal string', "a = '''", "'''"],
+  ['a comment', '#', ''],
+])('every character means the same near the start of %s as far behind it', (_, opening, closing) => {
+  const read = (code: number, prefixLength: number): unknown => {
+    try {
+      const { a } = parse(`${opening}${'x'.repeat(prefixLength)}${String.fromCodePoint(code)}n${closing}`);
+      return typeof a === 'string' ? a.slice(prefixLength) : a;
+    } catch (error) {
+      const { message, offset } = error as TomlParseError;
+      return [message.replace(/ \(.*/, ''), offset > opening.length ? offset - prefixLength : offset];
+    }
+  };
+  for (const code of [...Array.from({ length: 256 }).keys(), 0x20_28, 0xff_ff]) {
+    expect(read(code, 100), String(code)).toEqual(read(code, 1));
+  }
+});
+
 function getParseError(input: string): TomlParseError {
   try {
     parse(input);

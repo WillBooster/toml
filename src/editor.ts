@@ -1,16 +1,18 @@
-import type { Data, TableData } from './data.js';
-import { canonicalize, nodeToData } from './data.js';
+import type { TomlTable, TomlValue } from './data.js';
+import { canonicalize, isPlainObject, nodeToValue } from './data.js';
 import type { FormatStyle } from './format.js';
 import { formatKeys, formatTable, formatValue, isTableArray } from './format.js';
 import type { ListEntry } from './list.js';
 import { getChunkStart, getLineIndent, rewriteList } from './list.js';
+import type { Location } from './locate.js';
+import { locate } from './locate.js';
 import type { Source } from './match.js';
 import { countBefore, matchItems } from './match.js';
-import { getChild, getContentStart, parseTree } from './parseTree.js';
+import { parseAppended, parseTree } from './parseTree.js';
+import { getContentStart } from './scanner.js';
 import type {
   ArrayNode,
   InlineTableNode,
-  Node,
   Section,
   Statement,
   TableArrayNode,
@@ -18,27 +20,14 @@ import type {
   TomlPath,
   Tree,
 } from './tree.js';
+import type { Patch } from './updateTree.js';
+import { updateTree } from './updateTree.js';
 
 export type Comments = readonly (string | undefined)[];
 
-interface Location {
-  /** The deepest existing node on the path. */
-  node: Node;
-  /** How many elements of the path lead to the node. */
-  depth: number;
-  /** The keys that lead to the node from the header or inline table around it, if the node is a dotted table. */
-  dottedKeys: string[];
-}
-
-interface Patch {
-  start: number;
-  end: number;
-  text: string;
-}
-
 /**
- * Edits the text, and parses it again after each change so that the next one starts from exact offsets. After an edit
- * throws, the text may be half edited.
+ * Edits the text and changes the tree with it, so that each change starts from exact offsets. After an edit throws, both
+ * may be half edited.
  */
 export class Editor {
   text: string;
@@ -53,19 +42,19 @@ export class Editor {
   }
 
   /** `comments` are written after the elements of `data`, which must then be an array. */
-  set(path: TomlPath, data: Data, comments?: Comments): void {
+  set(path: TomlPath, data: TomlValue, comments?: Comments): void {
     const location = locate(this.tree, path);
     const { node } = location;
     if (location.depth < path.length) {
       this.#insert(path, location, data, comments);
-    } else if (!comments && canonicalize(nodeToData(node)) === canonicalize(data)) {
+    } else if (!comments && canonicalize(nodeToValue(node)) === canonicalize(data)) {
       return;
     } else if (node.kind === 'array' && Array.isArray(data)) {
       this.#setArray(path, node, data, comments);
-    } else if (node.kind === 'table' && data instanceof Map) {
+    } else if (node.kind === 'table' && isPlainObject(data)) {
       this.#setTable(path, node, data);
     } else if (node.kind === 'tableArray' && isTableArray(data)) {
-      this.#setTableArray(path, node, data);
+      this.#setTableArray(path, node, data as TomlTable[]);
     } else if ('start' in node) {
       const text = formatValue(data, getLineIndent(this.text, node.start), this.#style);
       this.#apply([{ end: node.end, start: node.start, text }]);
@@ -110,17 +99,17 @@ export class Editor {
     return true;
   }
 
-  #setTable(path: TomlPath, node: TableNode, data: TableData): void {
-    const deletedKeys = [...node.entries.keys()].filter((key) => !data.has(key));
+  #setTable(path: TomlPath, node: TableNode, data: TomlTable): void {
+    const deletedKeys = [...node.entries.keys()].filter((key) => !Object.hasOwn(data, key));
     // Setting comes first because deleting the last key can delete the table, whose place would be lost.
-    for (const [key, value] of data) this.set([...path, key], value);
+    for (const [key, value] of Object.entries(data)) this.set([...path, key], value);
     for (const key of deletedKeys) this.delete([...path, key]);
     const location = locate(this.tree, path);
     if (location.depth < path.length) this.#insert(path, location, data);
   }
 
-  #setArray(path: TomlPath, node: ArrayNode, data: readonly Data[], comments?: Comments): void {
-    const current = node.items.map((item) => nodeToData(item.node));
+  #setArray(path: TomlPath, node: ArrayNode, data: readonly TomlValue[], comments?: Comments): void {
+    const current = node.items.map((item) => nodeToValue(item.node));
     const contents = current.map(canonicalize);
     const newContents = data.map(canonicalize);
     const sources = matchItems(contents, newContents, (start, end) =>
@@ -130,9 +119,9 @@ export class Editor {
       const from = source?.index;
       const entry: ListEntry = { comment: comments?.[index], from };
       if (from !== undefined && contents[from] === newContents[index]) return entry;
-      const value = data[index] as Data;
+      const value = data[index] as TomlValue;
       const replaced = from === undefined ? undefined : current[from];
-      if ((Array.isArray(replaced) && Array.isArray(value)) || (replaced instanceof Map && value instanceof Map)) {
+      if ((Array.isArray(replaced) && Array.isArray(value)) || (isPlainObject(replaced) && isPlainObject(value))) {
         this.set([...path, from as number], value);
       } else {
         entry.format = (indent) => formatValue(value, indent, this.#style);
@@ -154,8 +143,8 @@ export class Editor {
     }
   }
 
-  #setTableArray(path: TomlPath, node: TableArrayNode, data: readonly TableData[]): void {
-    const contents = node.items.map((item) => canonicalize(nodeToData(item.node)));
+  #setTableArray(path: TomlPath, node: TableArrayNode, data: readonly TomlTable[]): void {
+    const contents = node.items.map((item) => canonicalize(nodeToValue(item.node)));
     const newContents = data.map(canonicalize);
     const sources = matchItems(contents, newContents, (start, end) =>
       getSectionsUnder(this.tree, path).some((section) => {
@@ -168,7 +157,7 @@ export class Editor {
     };
     const texts = data.map((table, index) => {
       const source = sources[index];
-      if (!source) return formatTable(table, getHeaderKeys(path), this.#style, true);
+      if (!source) return this.#formatElement(table, path);
       return source.isMoved ? this.#copyLines(getBlocksUnder(this.tree, [...path, source.index])) : undefined;
     });
     // From the end, so that the indices of the tables still to be changed stay valid. Tables are inserted before those
@@ -194,11 +183,11 @@ export class Editor {
       this.#insertSectionAfter([...arrayPath, index - 1], text);
     } else {
       const { leadStart } = getSectionsUnder(this.tree, [...arrayPath, 0])[0] as Section;
-      this.#insertText(leadStart, text + this.#style.eol);
+      this.#insertSection(leadStart, text + this.#style.eol);
     }
   }
 
-  #insert(path: TomlPath, { node: parent, depth, dottedKeys }: Location, data: Data, comments?: Comments): void {
+  #insert(path: TomlPath, { node: parent, depth, dottedKeys }: Location, data: TomlValue, comments?: Comments): void {
     const parentPath = path.slice(0, depth);
     const rest = path.slice(depth);
     if (parent.kind === 'scalar') {
@@ -217,18 +206,10 @@ export class Editor {
     } else if (parent.kind === 'array') {
       const format = (indent: string): string => this.#formatNested(rest.slice(1), data, indent);
       this.#rewriteList(parent, [...keepItems(parent.items), { format }]);
-    } else if (rest.length === 1 && data instanceof Map) {
-      this.#insertTable(
-        parentPath,
-        parent.items.length,
-        formatTable(data, getHeaderKeys(parentPath), this.#style, true)
-      );
+    } else if (rest.length === 1 && isPlainObject(data)) {
+      this.#insertTable(parentPath, parent.items.length, this.#formatElement(data, parentPath));
     } else if (typeof rest[1] === 'string') {
-      this.#insertTable(
-        parentPath,
-        parent.items.length,
-        formatTable(new Map(), getHeaderKeys(parentPath), this.#style, true)
-      );
+      this.#insertTable(parentPath, parent.items.length, this.#formatElement({}, parentPath));
       this.set(path, data, comments);
       return;
     } else {
@@ -243,7 +224,7 @@ export class Editor {
     parent: TableNode,
     dottedKeys: readonly string[],
     rest: TomlPath,
-    data: Data,
+    data: TomlValue,
     needsPair: boolean
   ): void {
     const firstIndex = rest.findIndex((key) => typeof key === 'number');
@@ -253,8 +234,8 @@ export class Editor {
     const formatPair = (keys: readonly string[], indent: string): string =>
       `${formatKeys(keys)} = ${this.#formatNested(valuePath, data, indent)}`;
 
-    if (path.length === 1 && !needsPair && (data instanceof Map || isTableArray(data))) {
-      this.#appendSection(formatTable(new Map([[names[0] as string, data]]), [], this.#style));
+    if (path.length === 1 && !needsPair && (isPlainObject(data) || isTableArray(data))) {
+      this.#appendSection(formatTable(Object.fromEntries([[names[0] as string, data]]), undefined, this.#style));
     } else if (body && 'kind' in body) {
       const keys = [...dottedKeys, ...names];
       const entries: ListEntry[] = keepItems(body.statements);
@@ -297,17 +278,24 @@ export class Editor {
     const isEmpty = this.text.length === getContentStart(this.text);
     const lineBreak = isEmpty || this.text.endsWith('\n') ? '' : eol;
     const blankLine = isEmpty || /\n\r?\n$/.test(this.text.slice(-3)) ? '' : eol;
-    this.#insertText(this.text.length, lineBreak + blankLine + text);
+    const start = this.text.length;
+    this.text += lineBreak + blankLine + text;
+    parseAppended(this.text, this.tree, start);
   }
 
   #insertSectionAfter(path: TomlPath, text: string): void {
     const { eol } = this.#style;
     const section = getSectionsUnder(this.tree, path).at(-1) as Section;
-    this.#insertText(getContentEnd(section), eol + eol + text.slice(0, -eol.length));
+    this.#insertSection(getContentEnd(section), eol + eol + text.slice(0, -eol.length));
+  }
+
+  #formatElement(table: TomlTable, arrayPath: TomlPath): string {
+    const heading = { above: '', beside: '', isElement: true, name: formatKeys(getHeaderKeys(arrayPath)) };
+    return formatTable(table, heading, this.#style);
   }
 
   /** Writes the value with the arrays and inline tables on the path to it, none of which exists yet. */
-  #formatNested(path: TomlPath, data: Data, indent: string): string {
+  #formatNested(path: TomlPath, data: TomlValue, indent: string): string {
     const [key, ...rest] = path;
     if (key === undefined) return formatValue(data, indent, this.#style);
     const text = this.#formatNested(rest, data, indent);
@@ -352,7 +340,13 @@ export class Editor {
     this.#apply([{ end: offset, start: offset, text }]);
   }
 
-  /** Replaces ranges, which must be in order and must not overlap. */
+  /** Inserts text that contains headers. */
+  #insertSection(offset: number, text: string): void {
+    this.text = this.text.slice(0, offset) + text + this.text.slice(offset);
+    this.tree = parseTree(this.text);
+  }
+
+  /** Replaces ranges, which must be in order and must not overlap, with text that contains no headers. */
   #apply(patches: readonly Patch[]): void {
     let text = '';
     let position = 0;
@@ -362,8 +356,8 @@ export class Editor {
     }
     text += this.text.slice(position);
     if (text === this.text) return;
+    if (!updateTree(this.tree, this.text, text, patches)) this.tree = parseTree(text);
     this.text = text;
-    this.tree = parseTree(text);
   }
 }
 
@@ -371,18 +365,6 @@ function createElementError(arrayPath: TomlPath): TypeError {
   return new TypeError(
     `Only a table can be an element of the [[array of tables]] at ${JSON.stringify(arrayPath)}. Set the whole array instead.`
   );
-}
-
-export function locate(tree: Tree, path: TomlPath): Location {
-  let node: Node = tree.root;
-  let dottedKeys: string[] = [];
-  for (const [depth, key] of path.entries()) {
-    const child = getChild(node, key);
-    if (!child) return { depth, dottedKeys, node };
-    dottedKeys = child.kind === 'table' && child.origin === 'dotted' ? [...dottedKeys, key as string] : [];
-    node = child;
-  }
-  return { depth: path.length, dottedKeys, node };
 }
 
 function getBody(table: TableNode): Section | InlineTableNode | undefined {
@@ -411,7 +393,7 @@ function getHeaderKeys(path: TomlPath): string[] {
 }
 
 function startsWithKeys(statement: Statement, keys: readonly string[]): boolean {
-  return keys.every((key, i) => statement.keys[i]?.name === key);
+  return keys.every((key, i) => statement.keys[i] === key);
 }
 
 function keepItems(items: readonly unknown[]): { from: number }[] {

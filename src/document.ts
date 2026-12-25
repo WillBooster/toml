@@ -1,7 +1,8 @@
 import type { TomlTable, TomlValue } from './data.js';
-import { nodeToValue, toData } from './data.js';
+import { isPlainObject, nodeToValue, toData } from './data.js';
 import type { Comments } from './editor.js';
-import { Editor, locate } from './editor.js';
+import { Editor } from './editor.js';
+import { locate } from './locate.js';
 import { parseTree } from './parseTree.js';
 import type { TomlPath, Tree } from './tree.js';
 
@@ -16,8 +17,7 @@ export interface SetOptions {
 
 /**
  * A TOML text to read and edit. An edit changes only the text that it needs to, and leaves the document as it was when
- * it throws. Each changed key or table reads the whole text again, so setting a table with many changes takes that time for
- * each of them.
+ * it throws. Each changed key or table takes time linear in the length of the text.
  */
 export class TomlDocument {
   #text: string;
@@ -71,7 +71,7 @@ export class TomlDocument {
   setIn(path: TomlPath, value: unknown, options: SetOptions = {}): void {
     for (const key of path) toData(key, 0);
     const data = toData(value, path.length);
-    if (path.length === 0 && !(data instanceof Map)) throw new TypeError('The root must be a table.');
+    if (path.length === 0 && !isPlainObject(data)) throw new TypeError('The root must be a table.');
     const { comments = [] } = options;
     if (comments.length > 0) {
       if (!Array.isArray(data) || comments.length > data.length) {
@@ -110,7 +110,14 @@ export class TomlDocument {
 
   #edit<T>(edit: (editor: Editor) => T): T {
     const editor = new Editor(this.#text, this.#tree);
-    const result = edit(editor);
+    let result: T;
+    try {
+      result = edit(editor);
+    } catch (error) {
+      // The editor changes the tree in place.
+      this.#tree = parseTree(this.#text);
+      throw error;
+    }
     this.#text = editor.text;
     this.#tree = editor.tree;
     return result;

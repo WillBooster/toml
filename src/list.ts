@@ -1,5 +1,5 @@
 import { INDENT } from './format.js';
-import { getContentStart } from './parseTree.js';
+import { getContentStart } from './scanner.js';
 import type { ArrayNode, InlineTableNode, ListItem } from './tree.js';
 
 /** What becomes an item of the edited list. */

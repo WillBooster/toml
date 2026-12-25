@@ -17,7 +17,7 @@ try {
   process.stdout.write(String(error instanceof TomlParseError));
 }
 `;
-const PROGRAM_OUTPUT = 'a.b = 07:32:00 # c|[a]\nb = 07:32:00\ntrue';
+const PROGRAM_OUTPUT = 'a.b = 07:32:00 # c|[a]\nb = 07:32:00 # c\ntrue';
 
 beforeAll(() => {
   const packageDirPath = path.join(consumerDirPath, 'node_modules/@willbooster/toml');
@@ -41,6 +41,38 @@ test.each(['node', 'bun'])('the published package runs in %s as ESM and CommonJS
   expect(run(runtime, ['main.mjs'], consumerDirPath)).toBe(PROGRAM_OUTPUT);
   expect(run(runtime, ['main.cjs'], consumerDirPath)).toBe(PROGRAM_OUTPUT);
 });
+
+test.each([
+  ['node', ['--expose-gc']],
+  ['bun', []],
+])(
+  'a string kept from a document does not hold the text in %s',
+  (runtime, options) => {
+    fs.writeFileSync(
+      path.join(consumerDirPath, 'memory.mjs'),
+      `import { parse } from '@willbooster/toml';
+const collectGarbage = globalThis.gc ?? (() => Bun.gc(true));
+const kept = [];
+function keep(index) {
+  const text = Buffer.from(\`a = "a string of some length"\\nb = \${index}\\n\${'# comment\\n'.repeat(20_000)}\`).toString();
+  kept.push(parse(text).a);
+}
+function measure() {
+  collectGarbage();
+  return process.memoryUsage().heapUsed;
+}
+// Compiled code can treat strings in another way than interpreted code.
+for (let i = 0; i < 20; i++) keep(i);
+const before = measure();
+// Garbage collectors may keep a few of the texts for a while, so the average is over many.
+for (let i = 0; i < 400; i++) keep(i);
+process.stdout.write(String((measure() - before) / (kept.length - 20)));
+`
+    );
+    expect(Number(run(runtime, [...options, 'memory.mjs'], consumerDirPath))).toBeLessThan(20_000);
+  },
+  60_000
+);
 
 test('the published types describe the values', () => {
   fs.writeFileSync(
@@ -72,7 +104,7 @@ test('the source uses only standard ECMAScript APIs', () => {
 
 function typeCheck(filePath: string): void {
   // `types` and `lib` leave out the declarations of Node.js, Bun, and the DOM.
-  const options = ['--ignoreConfig', '--noEmit', '--strict', '--types', '', '--lib', 'es2023', '--target', 'es2023'];
+  const options = ['--ignoreConfig', '--noEmit', '--strict', '--types', '', '--lib', 'es2024', '--target', 'es2024'];
   const tscPath = path.join(rootDirPath, 'node_modules/.bin/tsc');
   run(tscPath, [...options, '--module', 'nodenext', filePath], consumerDirPath);
 }
