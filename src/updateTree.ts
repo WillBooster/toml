@@ -28,15 +28,31 @@ export function updateTree(tree: Tree, oldText: string, text: string, patches: r
     return false;
   }
 
+  const earlierKeys = listChildKeys(tree.sections.slice(0, index), section.path);
+  const laterTables = [...table.entries].filter(([key, child]) => isHeaderTable(child) && !earlierKeys.has(key));
   for (const [key, child] of table.entries) if (!isHeaderTable(child)) table.entries.delete(key);
   section.statements = [];
   const shift = text.length - oldText.length;
   const oldComments = tree.comments;
   tree.comments = oldComments.filter((comment) => comment < section.lineEnd);
   parseSection(text, tree, table, section, oldEnd + shift);
+  for (const [key, child] of laterTables) {
+    // Only what is added again goes behind the entries that were just read, which is the order in the text.
+    table.entries.delete(key);
+    table.entries.set(key, child);
+  }
   for (const comment of oldComments) if (comment >= oldEnd) tree.comments.push(comment + shift);
   if (shift !== 0) for (const next of tree.sections.slice(index + 1)) shiftSection(next, shift);
   return true;
+}
+
+/** Returns the keys of the tables in the table at the path that the headers of the sections lead to. */
+function listChildKeys(sections: readonly Section[], path: Section['path']): Set<string | number | undefined> {
+  return new Set(
+    sections
+      .filter((section) => path.every((key, index) => section.path[index] === key))
+      .map((section) => section.path[path.length])
+  );
 }
 
 function isHeaderTable(node: Node): boolean {

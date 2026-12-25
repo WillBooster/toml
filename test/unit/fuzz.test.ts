@@ -1,10 +1,12 @@
 import * as smolToml from 'smol-toml';
 import { expect, test } from 'vitest';
 
+import { nodeToValue } from '../../src/data.js';
 import { Editor } from '../../src/editor.js';
 import type { TomlDocument, TomlTable, TomlValue } from '../../src/index.js';
 import { parse, parseDocument, stringify, TomlDateTime, TomlParseError } from '../../src/index.js';
 import { parseTree } from '../../src/parseTree.js';
+import type { Node } from '../../src/tree.js';
 import type { Random } from '../helpers/random.js';
 import { createRandom } from '../helpers/random.js';
 import { createToml } from '../helpers/randomToml.js';
@@ -155,7 +157,11 @@ test(
           expect(error).toBeInstanceOf(TypeError);
           break;
         }
-        expect(editor.tree, JSON.stringify({ after: editor.text, before, path })).toEqual(parseTree(editor.text));
+        const message = JSON.stringify({ after: editor.text, before, path });
+        const tree = parseTree(editor.text);
+        expect(editor.tree, message).toEqual(tree);
+        // The comparison above ignores the order of keys.
+        expect(listInOrder(editor.tree.root), message).toBe(listInOrder(tree.root));
       }
     }
   },
@@ -203,6 +209,10 @@ test(
   },
   TIMEOUT
 );
+
+function listInOrder(node: Node): string {
+  return JSON.stringify(nodeToValue(node), (_, value: unknown) => (typeof value === 'bigint' ? String(value) : value));
+}
 
 /** Checks what `stringify` writes, and that writing it again changes nothing. */
 function expectStableToml(table: TomlTable, source: string): string {
