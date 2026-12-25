@@ -188,11 +188,11 @@ describe('setting an array', () => {
   test.each<[string, string, (document: TomlDocument) => void, string]>([
     [
       'replaces elements in any layout',
-      'a = [1, 2 # 2\n  , 3]\n',
+      'a = [1, 1 # 1\n  , 2]\n',
       (document) => {
-        document.set('a', [2, 2, 3], { comments: [undefined] });
+        document.set('a', [3, 1, 4], { comments: [undefined] });
       },
-      'a = [2, 2 # 2\n  , 3]\n',
+      'a = [3, 1 # 1\n  , 4]\n',
     ],
     [
       'indents the lines of a new element like the others',

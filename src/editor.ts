@@ -404,6 +404,7 @@ function matchItems(oldContents: readonly string[], newContents: readonly string
  * `MAX_SHIFT` equal items, it can miss some.
  */
 function matchInOrder(oldContents: readonly string[], newContents: readonly string[]): (number | undefined)[] {
+  const unmoved = newContents.map((content, index) => (content === oldContents[index] ? index : undefined));
   const sources = Array.from<number | undefined>({ length: newContents.length });
   let start = 0;
   while (start < sources.length && oldContents[start] === newContents[start]) sources[start] = start++;
@@ -429,7 +430,9 @@ function matchInOrder(oldContents: readonly string[], newContents: readonly stri
     }
   }
   for (let match = matches.at(-1); match; match = match.previous) sources[start + match.index] = start + match.source;
-  return sources;
+  const [unmovedCount, count] = [unmoved, sources].map((list) => list.filter((source) => source !== undefined).length);
+  // Equal items that stay need no change to the items between them.
+  return oldContents.length === newContents.length && unmovedCount === count ? unmoved : sources;
 }
 
 /** Counts the matches with a lower source, which come first. */
