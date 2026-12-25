@@ -9,6 +9,8 @@ interface Range {
 }
 
 export interface Tree {
+  /** The start of each comment, in order. */
+  comments: number[];
   root: TableNode;
   /** The keys above the first header, followed by every `[table]` and `[[array of tables]]` in order. */
   sections: [Section, ...Section[]];

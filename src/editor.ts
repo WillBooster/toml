@@ -3,8 +3,8 @@ import { canonicalize, nodeToData } from './data.js';
 import type { FormatStyle } from './format.js';
 import { formatKeys, formatTable, formatValue, isTableArray } from './format.js';
 import type { ListEntry } from './list.js';
-import { getItemTexts, getLineIndent, rewriteList } from './list.js';
-import { matchItems } from './match.js';
+import { getLineIndent, rewriteList } from './list.js';
+import { countBefore, matchItems } from './match.js';
 import { getChild, getContentStart, parseTree } from './parseTree.js';
 import type {
   ArrayNode,
@@ -64,7 +64,7 @@ export class Editor {
     } else if (node.kind === 'table' && data instanceof Map) {
       this.#setTable(path, node, data);
     } else if (node.kind === 'tableArray' && isTableArray(data)) {
-      this.#setTableArray(path, node, data, comments);
+      this.#setTableArray(path, node, data);
     } else if ('start' in node) {
       const text = formatValue(data, getLineIndent(this.text, node.start), this.#style);
       this.#apply([{ end: node.end, start: node.start, text }]);
@@ -121,7 +121,9 @@ export class Editor {
   // code-gauge-allow functionCognitiveComplexity -- The nesting is a loop over the items of each gap.
   #setArray(path: TomlPath, node: ArrayNode, data: readonly Data[], comments?: Comments): void {
     const current = node.items.map((item) => nodeToData(item.node));
-    const sources = matchItems(current.map(canonicalize), data.map(canonicalize), getItemTexts(this.text, node), false);
+    const sources = matchItems(current.map(canonicalize), data.map(canonicalize), false, (start, end) =>
+      hasComment(this.tree, node.items[start - 1]?.end ?? node.start, node.items[end]?.start ?? node.end)
+    );
     const entries: ListEntry[] = sources.map((from, index) => ({ comment: comments?.[index], from }));
     const keptItems = new Set(sources);
     for (const { oldStart, oldEnd, newStart, newEnd } of listGaps(sources, current.length)) {
@@ -155,12 +157,15 @@ export class Editor {
     }
   }
 
-  #setTableArray(path: TomlPath, node: TableArrayNode, data: readonly TableData[], comments?: Comments): void {
-    if (comments) throw new TypeError(`Cannot set comments in the [[array of tables]] at ${JSON.stringify(path)}.`);
+  #setTableArray(path: TomlPath, node: TableArrayNode, data: readonly TableData[]): void {
     const current = node.items.map((item) => nodeToData(item.node));
     // From the end, so that the indices of the tables still to be changed stay valid.
-    const texts = getTableTexts(this.text, this.tree, path, current.length);
-    const sources = matchItems(current.map(canonicalize), data.map(canonicalize), texts, true);
+    const sources = matchItems(current.map(canonicalize), data.map(canonicalize), true, (start, end) =>
+      getSectionsUnder(this.tree, path).some((section) => {
+        const index = section.path[path.length] as number;
+        return index >= start && index < end && hasComment(this.tree, section.leadStart, getContentEnd(section));
+      })
+    );
     for (const { oldStart, oldEnd, newStart, newEnd } of listGaps(sources, current.length).toReversed()) {
       const newTables = data.slice(newStart, newEnd);
       if (newTables.length === oldEnd - oldStart) {
@@ -361,13 +366,8 @@ function getSectionsUnder(tree: Tree, path: TomlPath): Section[] {
   return tree.sections.filter((section) => path.every((key, i) => section.path[i] === key));
 }
 
-/** Returns the text of each table in an array of tables, including its subtables and comments. */
-function getTableTexts(text: string, tree: Tree, path: TomlPath, count: number): string[] {
-  const texts = Array.from({ length: count }, () => '');
-  for (const section of getSectionsUnder(tree, path)) {
-    texts[section.path[path.length] as number] += `${text.slice(section.leadStart, getContentEnd(section)).trim()}\n`;
-  }
-  return texts;
+function hasComment({ comments }: Tree, start: number, end: number): boolean {
+  return countBefore(comments, end) > countBefore(comments, start);
 }
 
 function getContentEnd(section: Section): number {

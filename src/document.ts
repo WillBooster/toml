@@ -76,8 +76,12 @@ export class TomlDocument {
       }
       for (const comment of comments) assertComment(comment);
     }
+    const hasNewComments = comments.some((comment) => comment !== undefined);
+    if (hasNewComments && this.hasIn(path) && locate(this.#tree, path).node.kind === 'tableArray') {
+      throw new TypeError(`Cannot set comments in the [[array of tables]] at ${JSON.stringify(path)}.`);
+    }
     this.#edit((editor) => {
-      editor.set(path, data, comments.some((comment) => comment !== undefined) ? comments : undefined);
+      editor.set(path, data, hasNewComments ? comments : undefined);
     });
   }
 

@@ -79,6 +79,7 @@ export function parseTree(text: string): Tree {
 
 class Parser {
   readonly #text: string;
+  readonly #comments: number[] = [];
   #position: number;
 
   constructor(text: string) {
@@ -116,13 +117,18 @@ class Parser {
       }
       leadStart = this.#position;
     }
-    return { root, sections };
+    return { comments: this.#comments, root, sections };
+  }
+
+  #skipComment(): void {
+    const start = this.#position;
+    if (this.#skip(COMMENT)) this.#comments.push(start);
   }
 
   /** Returns the end of the line before its line break. */
   #endLine(): number {
     this.#skip(WHITESPACE);
-    this.#skip(COMMENT);
+    this.#skipComment();
     const lineEnd = this.#position;
     if (lineEnd < this.#text.length && !this.#skip(NEWLINE)) throw this.#createUnexpectedError('a line break');
     return lineEnd;
@@ -284,7 +290,7 @@ class Parser {
   #skipTrivia(): void {
     do {
       this.#skip(WHITESPACE);
-      this.#skip(COMMENT);
+      this.#skipComment();
     } while (this.#skip(NEWLINE));
   }
 

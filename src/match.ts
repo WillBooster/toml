@@ -10,16 +10,16 @@ interface OrderedMatch extends Match {
 }
 
 /**
- * Finds for each new item an equal current one that no other new item uses. `texts` are the texts of the current items
- * with their comments.
+ * Finds for each new item an equal current one that no other new item uses. `hasComments` tells whether a range of the
+ * current items contains comments.
  *
- * @throws {TypeError} if equal items between the unchanged ends of the lists make it unclear what to keep.
+ * @throws {TypeError} if equal items between the unchanged ends of the lists make it unclear where comments belong.
  */
 export function matchItems(
   oldContents: readonly string[],
   newContents: readonly string[],
-  texts: readonly string[],
-  keepsOrder: boolean
+  keepsOrder: boolean,
+  hasComments: (start: number, end: number) => boolean
 ): (number | undefined)[] {
   const sources = Array.from<number | undefined>({ length: newContents.length });
   let start = 0;
@@ -28,53 +28,35 @@ export function matchItems(
   while (oldEnd > start && newEnd > start && oldContents[oldEnd - 1] === newContents[newEnd - 1]) {
     sources[--newEnd] = --oldEnd;
   }
-  const matches = matchByContent(
-    oldContents.slice(start, oldEnd),
-    newContents.slice(start, newEnd),
-    texts.slice(start, oldEnd),
-    keepsOrder
-  );
-  for (const { index, source } of matches) sources[start + index] = start + source;
-  return sources;
-}
 
-function matchByContent(
-  oldContents: readonly string[],
-  newContents: readonly string[],
-  texts: readonly string[],
-  keepsOrder: boolean
-): Match[] {
-  const candidates = groupByContent(oldContents);
-  let hasEqualItems = false;
-  const matches: Match[] = [];
-  for (const [content, indices] of groupByContent(newContents)) {
-    const group = candidates.get(content) ?? [];
-    if (new Set(group.map((source) => texts[source])).size > 1) throw createAmbiguityError();
-    if (group.length > 0 && group.length + indices.length > 2) hasEqualItems = true;
-    for (const [i, source] of group.slice(0, indices.length).entries()) {
-      matches.push({ index: indices[i] as number, source });
-    }
+  const candidates = groupByContent(oldContents.slice(start, oldEnd));
+  const newGroups = [...groupByContent(newContents.slice(start, newEnd))].map(([content, indices]) => ({
+    indices,
+    group: candidates.get(content) ?? [],
+  }));
+  const hasEqualItems = newGroups.some(({ group, indices }) => group.length > 0 && group.length + indices.length > 2);
+  if (hasEqualItems && hasComments(start, oldEnd)) {
+    throw new TypeError(
+      'Cannot tell which of several equal elements the comments belong to. Set or delete single elements by their indices instead.'
+    );
   }
-  if (!keepsOrder) return matches;
-
-  const kept = findLongestInOrder(matches.toSorted((a, b) => a.index - b.index));
-  // Other pairs of equal items could keep more of the items around them.
-  if (kept.length < matches.length && hasEqualItems) throw createAmbiguityError();
-  return kept;
-}
-
-function createAmbiguityError(): TypeError {
-  return new TypeError(
-    'Cannot tell which of several equal elements to keep. Set or delete single elements by their indices instead.'
+  const matches = newGroups.flatMap(({ group, indices }) =>
+    group
+      .slice(0, indices.length)
+      .map((source, i) => ({ index: start + (indices[i] as number), source: start + source }))
   );
+  for (const { index, source } of keepsOrder ? findLongestInOrder(matches) : matches) sources[index] = source;
+  return sources;
 }
 
 /** Finds the longest sequence of matches whose sources ascend. */
 function findLongestInOrder(matches: readonly Match[]): Match[] {
   // For each length, the sequence of that length that ends at the lowest source.
   const ends: OrderedMatch[] = [];
-  for (const match of matches) {
-    const length = countMatchesBefore(ends, match.source);
+  const sources: number[] = [];
+  for (const match of matches.toSorted((a, b) => a.index - b.index)) {
+    const length = countBefore(sources, match.source);
+    sources[length] = match.source;
     ends[length] = { ...match, previous: ends[length - 1] };
   }
   const result: Match[] = [];
@@ -82,13 +64,13 @@ function findLongestInOrder(matches: readonly Match[]): Match[] {
   return result;
 }
 
-/** Counts the matches with a lower source, which come first. */
-function countMatchesBefore(matches: readonly Match[], source: number): number {
+/** Counts the numbers in an ascending list that are lower than the limit. */
+export function countBefore(numbers: readonly number[], limit: number): number {
   let low = 0;
-  let high = matches.length;
+  let high = numbers.length;
   while (low < high) {
     const middle = (low + high) >> 1;
-    if ((matches[middle] as Match).source < source) low = middle + 1;
+    if ((numbers[middle] as number) < limit) low = middle + 1;
     else high = middle;
   }
   return low;

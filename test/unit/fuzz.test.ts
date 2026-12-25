@@ -97,7 +97,7 @@ function edit(document: TomlDocument, random: Random): void {
     try {
       document.setIn(path, value);
     } catch (error) {
-      expect(String(error)).toMatch(/Only a table can be an element|which of several equal elements/);
+      expect(String(error)).toContain('Only a table can be an element');
       expect(String(document)).toBe(before);
       return;
     }

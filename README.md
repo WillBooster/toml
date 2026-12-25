@@ -125,9 +125,9 @@ A comment belongs to a key, table, or element if it is on the same line, or on t
 when neighbors change, and is deleted with it. Deleting the last key of a table that has no header, such as `a` in
 `a.b = 1`, deletes the table too, and so does deleting the last table of an array of tables.
 
-Setting a whole array throws `TypeError` if it is unclear which of several equal elements to keep, for example if they
-have different comments and the elements around them change. Set or delete single elements by their indices instead.
-Setting `comments` in an existing `[[array of tables]]` throws `TypeError` too.
+Setting a whole array throws `TypeError` if comments are among the elements that change and one of the kept values
+repeats there, because it is unclear which of the equal elements to keep. Set or delete single elements by their indices
+instead. Setting `comments` in an existing `[[array of tables]]` throws `TypeError` too.
 
 Replacing a single item works in every array and inline table. Adding, moving, or deleting items, and setting comments,
 throws `TypeError` unless the brackets and all items are on one line, or the opening bracket, each item with its comma,
