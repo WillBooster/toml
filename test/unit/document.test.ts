@@ -203,15 +203,6 @@ describe('setting an array', () => {
       `a = [\n\t[1],\n\t[\n\t  "${'x'.repeat(80)}",\n\t],\n]\n`,
     ],
     [
-      'keeps the comments between an element and its comma',
-      'a = [1 # one\n\n# note\n\n, 2]\n',
-      (document) => {
-        document.set('a', [1, 2], { comments: [''] });
-        document.deleteIn(['a', 0]);
-      },
-      'a = [\n\n# note\n\n  2]\n',
-    ],
-    [
       'adds no trailing comma to an inline table',
       'a = {\n}\n',
       (document) => {
@@ -276,7 +267,8 @@ test.each<[string, (document: TomlDocument) => void, new () => Error]>([
   ['an index in a table', (document) => document.setIn(['t', 0], 1), TypeError],
   ['another value in an array of tables', (document) => document.setIn(['r', 0], 1), TypeError],
   ['another value appended to an array of tables', (document) => document.setIn(['r', 1], 1), TypeError],
-  ['an index beyond the end', (document) => document.setIn(['c', 2], 1), RangeError],
+  ['a comment between an element and its comma', (document) => document.deleteIn(['c', 0]), TypeError],
+  ['an index beyond the end', (document) => document.setIn(['c', 3], 1), RangeError],
   ['an undefined value', (document) => document.set('a', undefined), TypeError],
   ['a root that is not a table', (document) => document.setIn([], [1]), TypeError],
   ['the deletion of the root', (document) => document.deleteIn([]), TypeError],
@@ -284,11 +276,11 @@ test.each<[string, (document: TomlDocument) => void, new () => Error]>([
   ['more comments than elements', (document) => document.set('a', [], { comments: ['x'] }), TypeError],
   ['a comment with a line break', (document) => document.set('a', [1], { comments: ['x\ny'] }), TypeError],
 ])('rejects %s and stays as it was', (_, change, errorClass) => {
-  const document = parseDocument('a = 1\nc = [1]\n[t]\n[[r]]\n');
+  const document = parseDocument('a = 1\nc = [1\n# c\n, 2]\n[t]\n[[r]]\n');
   expect(() => {
     change(document);
   }).toThrow(errorClass);
-  expect(String(document)).toBe('a = 1\nc = [1]\n[t]\n[[r]]\n');
+  expect(String(document)).toBe('a = 1\nc = [1\n# c\n, 2]\n[t]\n[[r]]\n');
 });
 
 function edit(before: string, change: (document: TomlDocument) => void): string {

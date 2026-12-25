@@ -57,10 +57,13 @@ export function createToml(random: Random): string {
         ]),
       () => random.pick(['\n    ', '\n    ', ` ${createComment()}\n    `]),
     ]);
-    const lastComma = items.length > 0 && random.integer(2) === 0 ? ',' : '';
-    const beforeComma = (): string => (random.integer(5) === 0 ? createBreak() : '');
-    const body = items.map((item) => createBreak() + item + beforeComma()).join(',');
-    return opening + body + lastComma + createBreak() + closing;
+    const hasLastComma = random.integer(2) === 0;
+    // Edits reject further comments around a comma on a later line than its item, hence the line break after it.
+    const createComma = (): string => random.pick([',', ',', ',', ' ,', ` ${createComment()}\n  ,\n`]);
+    const body = items
+      .map((item, index) => createBreak() + item + (index < items.length - 1 || hasLastComma ? createComma() : ''))
+      .join('');
+    return opening + body + createBreak() + closing;
   }
 
   const createLine = (): string => {

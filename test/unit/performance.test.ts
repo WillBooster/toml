@@ -1,8 +1,11 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { parse, parseDocument, stringify } from '../../src/index.js';
 
 const SCALE = 10;
+
+// On a busy machine, all attempts together take longer than the default timeout.
+vi.setConfig({ testTimeout: 120_000 });
 
 test.each<[string, (size: number) => string]>([
   ['many pairs', (size) => createLines(size, (i) => `key${i} = "a" # b\r`)],

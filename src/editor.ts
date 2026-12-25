@@ -63,10 +63,10 @@ export class Editor {
     const { node } = location;
     if (location.depth < path.length) {
       this.#insert(path, location, data, comments);
-    } else if (node.kind === 'array' && Array.isArray(data)) {
-      this.#setArray(path, node, data, comments);
     } else if (!comments && canonicalize(nodeToData(node)) === canonicalize(data)) {
       return;
+    } else if (node.kind === 'array' && Array.isArray(data)) {
+      this.#setArray(path, node, data, comments);
     } else if (node.kind === 'table' && data instanceof Map) {
       this.#setTable(path, node, data);
     } else if (node.kind === 'tableArray' && isTableArray(data) && !comments) {

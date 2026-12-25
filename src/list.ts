@@ -18,10 +18,7 @@ interface Chunk {
   detached: string;
   lead: string;
   text: string;
-  /** Up to the end of the line of the item, if the comma is on a later line. */
   beforeComma: string;
-  /** Comments between that line and the comma. They stay when the item is deleted. */
-  notes: string;
   hasComma: boolean;
   afterComma: string;
   startsLine: boolean;
@@ -63,7 +60,7 @@ export function rewriteList(
     else if (writer.isAtLineStart) writer.append(itemIndent);
     else writer.append(getSpaceBefore(index, entry.from, chunks, padding));
 
-    writer.append(chunk.text + chunk.beforeComma + chunk.notes);
+    writer.append(chunk.text + chunk.beforeComma);
     if (index < entries.length - 1 || hasTrailingComma) writer.append(',');
     writer.append(chunk.afterComma);
     if (hasComment) writer.startLine();
@@ -135,24 +132,33 @@ function splitList(
     const attachedIndex = leadLines.findLastIndex((line, i) => i < leadLines.length - 1 && line.trim() === '') + 1;
     const commaEnd = item.comma === undefined ? item.end : item.comma + 1;
     position = skipLineRest(text, commaEnd);
-    const separator = text.slice(item.end, item.comma ?? item.end);
-    const notesStart = separator.indexOf('\n') + 1;
-    const hasNotes = notesStart > 0 && separator.includes('#', notesStart);
+    const beforeComma = text.slice(item.end, item.comma ?? item.end);
+    const afterComma = text.slice(commaEnd, position);
+    if (hasStrayComment(beforeComma, afterComma)) {
+      throw new TypeError(
+        `Cannot tell what a comment between ${JSON.stringify(text.slice(item.start, item.end))} and the next item belongs to. Put the comma directly behind the item.`
+      );
+    }
     return {
-      afterComma: text.slice(commaEnd, position),
-      beforeComma: hasNotes ? separator.slice(0, notesStart) : separator,
+      afterComma,
+      beforeComma,
       detached: leadLines
         .slice(0, attachedIndex)
         .map((line) => `${line}\n`)
         .join(''),
       hasComma: item.comma !== undefined,
       lead: leadLines.slice(attachedIndex).join('\n'),
-      notes: hasNotes ? separator.slice(notesStart) : '',
       startsLine,
       text: text.slice(item.start, item.end),
     };
   });
   return { chunks, opening, tail: text.slice(position, node.end - 1) };
+}
+
+/** Tells whether a comma on a later line than its item leaves a comment on another line than the item, too. */
+function hasStrayComment(beforeComma: string, afterComma: string): boolean {
+  const lineEnd = beforeComma.indexOf('\n');
+  return lineEnd !== -1 && (beforeComma.slice(lineEnd) + afterComma).includes('#');
 }
 
 /** Assigns the detached comments of deleted items to the next kept item, or to the tail. */
@@ -167,9 +173,8 @@ function collectOrphans(
     if (kept.has(index)) {
       orphans.set(index, pending);
       pending = '';
-    } else {
-      if (chunk.detached.includes('#')) pending += chunk.detached;
-      pending += chunk.notes.slice(0, chunk.notes.lastIndexOf('\n') + 1);
+    } else if (chunk.detached.includes('#')) {
+      pending += chunk.detached;
     }
   }
   return { orphans, tailOrphans: pending };
@@ -185,7 +190,6 @@ function createChunk(entry: ListEntry, chunks: readonly Chunk[], startsLine: boo
         detached: '',
         hasComma: false,
         lead: '',
-        notes: '',
         startsLine,
         text: '',
       };
@@ -197,16 +201,8 @@ function createChunk(entry: ListEntry, chunks: readonly Chunk[], startsLine: boo
 function setComment(chunk: Chunk, comment: string, eol: string): void {
   const hasComment = (chunk.beforeComma + chunk.afterComma).includes('#');
   if (comment ? comment === getComment(chunk) : !hasComment) return;
-  const suffix = comment && ` # ${comment}`;
-  const lineEnd = endsLine(chunk) ? eol : '';
-  if (chunk.notes) {
-    // After the comma, the comment would be below the notes and away from the item.
-    chunk.beforeComma = suffix + eol;
-    chunk.afterComma = lineEnd;
-  } else {
-    chunk.beforeComma = '';
-    chunk.afterComma = suffix + (comment ? eol : lineEnd);
-  }
+  chunk.beforeComma = '';
+  chunk.afterComma = (comment && ` # ${comment}`) + (comment || endsLine(chunk) ? eol : '');
 }
 
 function getComment(chunk: Chunk): string {

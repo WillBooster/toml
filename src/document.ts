@@ -60,7 +60,8 @@ export class TomlDocument {
    * Sets the value at the path and creates the missing tables on the way. The length of an array as the last index
    * appends to it. Setting a table or an array over an existing one changes only what differs.
    *
-   * @throws {TypeError} if TOML cannot represent the value, or the path leads through another kind of value.
+   * @throws {TypeError} if TOML cannot represent the value, the path leads through another kind of value, or it is
+   * unclear what a comment around a comma on a later line than its item belongs to.
    * @throws {RangeError} if a number or an index is out of range, or the value is nested too deeply.
    */
   setIn(path: TomlPath, value: unknown, options: SetOptions = {}): void {
@@ -82,6 +83,9 @@ export class TomlDocument {
   /**
    * Deletes the value at the path with the comments directly above it and on its line, and returns whether it existed.
    * Tables that exist only through it, such as `a` in `a.b = 1`, are deleted too.
+   *
+   * @throws {TypeError} if the path is empty, or it is unclear what a comment around a comma on a later line than its item
+   * belongs to.
    */
   deleteIn(path: TomlPath): boolean {
     if (path.length === 0) throw new TypeError('The root cannot be deleted.');
