@@ -1,0 +1,226 @@
+import * as smolToml from 'smol-toml';
+import { expect, test } from 'vitest';
+
+import type { TomlDocument, TomlTable, TomlValue } from '../../src/index.js';
+import { parse, parseDocument, stringify, TomlDateTime, TomlParseError } from '../../src/index.js';
+import type { Random } from '../helpers/random.js';
+import { createRandom } from '../helpers/random.js';
+import { createToml } from '../helpers/randomToml.js';
+
+const CASE_COUNT = 10_000;
+const TIMEOUT = 60_000;
+const INVALID_DATE = /1979-(?!\d{2}-\d{2})|-0700/;
+
+test(
+  'parse accepts, reads, and rejects the same inputs as smol-toml',
+  () => {
+    const random = createRandom(1);
+    let acceptedCount = 0;
+    for (let i = 0; i < CASE_COUNT * 2; i++) {
+      const toml = random.integer(3) === 0 ? mutate(createToml(random), random) : createToml(random);
+      const expected = readWithOracle(toml);
+      const actual = tryParse(toml);
+      // smol-toml accepts some malformed dates, such as `1979-05-:7`.
+      if (!actual && expected && INVALID_DATE.test(toml)) continue;
+      expect(actual && simplify(actual), JSON.stringify(toml)).toEqual(expected && simplify(expected));
+      if (actual) acceptedCount++;
+    }
+    expect(acceptedCount).toBeGreaterThan(CASE_COUNT / 2);
+    expect(acceptedCount).toBeLessThan(CASE_COUNT * 1.8);
+  },
+  TIMEOUT
+);
+
+test(
+  'parse reads back the table that stringify wrote, and smol-toml reads the same',
+  () => {
+    const random = createRandom(2);
+    for (let i = 0; i < CASE_COUNT; i++) {
+      const table = createTable(random, 0);
+      const toml = stringify(table);
+      expect(parse(toml), toml).toEqual(table);
+      expect(simplify(readWithOracle(toml) as TomlTable), toml).toEqual(simplify(table));
+    }
+  },
+  TIMEOUT
+);
+
+test(
+  'edits give the intended data, keep unrelated comments, and change nothing when the value is equal',
+  () => {
+    const random = createRandom(3);
+    let editCount = 0;
+    while (editCount < CASE_COUNT) {
+      const toml = createToml(random);
+      if (!tryParse(toml)) continue;
+      const document = parseDocument(toml);
+      expect(String(document)).toBe(toml);
+      for (let i = 0; i < 3; i++, editCount++) edit(document, random);
+    }
+  },
+  TIMEOUT
+);
+
+function edit(document: TomlDocument, random: Random): void {
+  const before = String(document);
+  const expected = document.toJS();
+  const path = pickPath(expected, random);
+  const current = document.getIn(path);
+
+  if (current !== undefined) {
+    document.setIn(path, reverseKeys(current));
+    expect(String(document)).toBe(before);
+  }
+  const deleted = parseDocument(before);
+  expect(deleted.deleteIn(path)).toBe(current !== undefined);
+  const deletable = new Set(listLostComments(before, String(deleted)));
+
+  if (random.integer(3) === 0) {
+    const parent = expectContainer(readPath(expected, path.slice(0, -1)));
+    if (Array.isArray(parent)) parent.splice(path.at(-1) as number, 1);
+    else delete parent[path.at(-1) as string];
+    // Tables without a header of their own vanish with their last key.
+    for (let end = path.length - 1; end > 0 && !deleted.hasIn(path.slice(0, end)); end--) {
+      const container = expectContainer(readPath(expected, path.slice(0, end)));
+      expect(Object.keys(container)).toEqual([]);
+      delete (readPath(expected, path.slice(0, end - 1)) as TomlTable)[path[end - 1] as string];
+    }
+    document.deleteIn(path);
+    expect(String(document)).toBe(String(deleted));
+    if (current === undefined) expect(String(document)).toBe(before);
+  } else {
+    const value = createValue(random, 1);
+    let parent = expected;
+    for (const key of path.slice(0, -1)) parent = expectContainer((parent[key] ??= {})) as TomlTable;
+    parent[path.at(-1) as string] = value;
+    document.setIn(path, value);
+    // Another kind of value for one table of a `[[array of tables]]` rewrites the whole array.
+    const isElement = typeof path.at(-1) === 'number';
+    if (!isElement) {
+      const lost = listLostComments(before, String(document)).filter((comment) => !deletable.has(comment));
+      expect(lost, JSON.stringify({ after: String(document), before, path })).toEqual([]);
+    }
+  }
+  const message = JSON.stringify({ after: String(document), before, path });
+  expect(simplify(document.toJS()), message).toEqual(simplify(expected));
+  expect(simplify(parse(String(document))), message).toEqual(simplify(expected));
+  expect(simplify(readWithOracle(String(document)) as TomlTable), message).toEqual(simplify(expected));
+}
+
+function pickPath(root: TomlTable, random: Random): (string | number)[] {
+  const path: (string | number)[] = [];
+  let node: TomlValue | undefined = root;
+  do {
+    if (Array.isArray(node)) {
+      path.push(random.integer(node.length + 1));
+      node = node[path.at(-1) as number];
+    } else {
+      const keys = Object.keys(node as TomlTable);
+      const key: string =
+        keys.length > 0 && random.integer(4) > 0 ? random.pick(keys) : random.pick(['a', 'x', 'new key']);
+      path.push(key);
+      node = (node as TomlTable)[key];
+    }
+  } while (isContainer(node) && random.integer(3) > 0);
+  if (node === undefined && random.integer(3) === 0) path.push('y');
+  return path;
+}
+
+function readPath(root: TomlValue, path: readonly (string | number)[]): TomlValue | undefined {
+  let node: TomlValue | undefined = root;
+  for (const key of path) node = (node as TomlTable | undefined)?.[key];
+  return node;
+}
+
+function isContainer(value: TomlValue | undefined): value is TomlTable | TomlValue[] {
+  return typeof value === 'object' && !(value instanceof TomlDateTime);
+}
+
+/** A missing container means that nothing exists to delete. */
+function expectContainer(value: TomlValue | undefined): TomlTable | TomlValue[] {
+  if (value === undefined) return {};
+  expect(isContainer(value)).toBe(true);
+  return value as TomlTable;
+}
+
+function listLostComments(before: string, after: string): string[] {
+  return (before.match(/# comment \d+\./g) ?? []).filter((comment) => !after.includes(comment));
+}
+
+function reverseKeys(value: TomlValue): TomlValue {
+  if (Array.isArray(value)) return value.map(reverseKeys);
+  if (!isContainer(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .toReversed()
+      .map(([key, child]) => [key, reverseKeys(child)])
+  );
+}
+
+function createTable(random: Random, depth: number): TomlTable {
+  const keys = Array.from({ length: random.integer(5) }, () => random.pick(['a', 'b', 'c d', 'é', '', '"', '-1']));
+  return Object.fromEntries(keys.map((key) => [key, createValue(random, depth + 1)]));
+}
+
+function createValue(random: Random, depth: number): TomlValue {
+  const kind = random.integer(depth > 3 ? 4 : 7);
+  if (kind === 0) return random.text(['a', ' ', '"', "'", '\\', '\n', '\r', '\t', '\0', '\u007F', '#', '😀'], 60);
+  if (kind === 1) return random.pick([0, -0, 1, -1.5, 1e100, 1e-7, 1e20, 5e-324, Number.NaN, Infinity, -Infinity]);
+  if (kind === 2) return random.pick([true, false, 2n ** 63n - 1n, -(2n ** 63n)]);
+  if (kind === 3) {
+    return new TomlDateTime(
+      random.pick(['1979-05-27', '07:32', '1979-05-27t07:32:01.25', '0001-01-01 00:00:00+09:30'])
+    );
+  }
+  if (kind === 4) return createTable(random, depth);
+  const createItem = kind === 5 ? createTable : createValue;
+  return Array.from({ length: random.integer(4) }, () => createItem(random, depth + 1));
+}
+
+function mutate(text: string, random: Random): string {
+  // By code point, because smol-toml accepts lone surrogates.
+  const characters = [...text];
+  const start = random.integer(characters.length + 1);
+  const inserted = random.text(
+    ['[', ']', '{', '}', ',', '=', '.', '"', "'", '#', '\n', '\r', '\\', '0', '_', '-', ':'],
+    2
+  );
+  characters.splice(start, random.integer(3), inserted);
+  return characters.join('');
+}
+
+function tryParse(toml: string): TomlTable | undefined {
+  try {
+    return parse(toml);
+  } catch (error) {
+    if (error instanceof TomlParseError) return undefined;
+    throw error;
+  }
+}
+
+function readWithOracle(toml: string): TomlTable | undefined {
+  try {
+    // smol-toml has a type for tables of its own.
+    return smolToml.parse(toml, { integersAsBigInt: 'asNeeded' }) as unknown as TomlTable;
+  } catch (error) {
+    if (error instanceof smolToml.TomlError) return undefined;
+    throw error;
+  }
+}
+
+/** Replaces what the two libraries represent differently: date-times, and the sign of zero in integers. */
+function simplify(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(simplify);
+  if (value instanceof TomlDateTime) return simplifyDateTime(value.text);
+  if (value instanceof Date) return simplifyDateTime(value.toISOString());
+  if (typeof value === 'object' && value) {
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, simplify(child)]));
+  }
+  return value;
+}
+
+/** smol-toml keeps milliseconds only. */
+function simplifyDateTime(text: string): string {
+  const [, start, fraction = '.', zone] = /^([^.]*?)(\.\d+)?(Z|[+-]\d{2}:\d{2})?$/.exec(text) ?? [];
+  return `date-time ${start}${start?.includes(':') ? fraction.slice(0, 4).padEnd(4, '0') : ''}${zone ?? ''}`;
+}

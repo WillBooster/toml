@@ -1,0 +1,78 @@
+import type { Random } from './random.js';
+
+const KEYS = ['a', 'b', 'c', '"a"', "'b'", '"d e"', '1'];
+const SCALARS = [
+  '1',
+  '-2',
+  '0x1F',
+  '9_007_199_254_740_993',
+  '1.0',
+  '-0.0',
+  '1e3',
+  'inf',
+  'nan',
+  'true',
+  'false',
+  '""',
+  '"x"',
+  "'y'",
+  String.raw`"\u0041\n#"`,
+  '"""\n[a]\n# no comment\n"""',
+  "'''a\n\n]'''",
+  '"]"',
+  '"あ😀"',
+  '1979-05-27',
+  '07:32:00.5',
+  '1979-05-27 07:32:00Z',
+  '1979-05-27T07:32:00.123456-07:00',
+];
+
+/** Returns TOML that uses every kind of layout. It can be invalid because keys and headers may repeat. */
+export function createToml(random: Random): string {
+  let commentCount = 0;
+  const createComment = (): string => `# comment ${commentCount++}.`;
+  const pickSpace = (): string => random.pick(['', ' ', ' ', '  ', '\t']);
+  const createKeys = (maxCount: number): string =>
+    Array.from({ length: 1 + random.integer(maxCount) }, () => random.pick(KEYS)).join(random.pick(['.', '.', ' . ']));
+  const createPair = (depth: number): string => `${createKeys(2)} = ${createValue(depth)}`;
+
+  function createValue(depth: number): string {
+    const kind = random.integer(depth > 2 ? 4 : 8);
+    if (kind < 4) return random.pick(SCALARS);
+    const isArray = kind < 7;
+    const items = Array.from({ length: random.integer(4) }, () =>
+      isArray ? createValue(depth + 1) : createPair(depth + 1)
+    );
+    const [opening, closing] = isArray ? ['[', ']'] : ['{', '}'];
+    const createBreak = random.pick([
+      pickSpace,
+      () =>
+        random.pick([
+          '',
+          ' ',
+          '\n  ',
+          ` ${createComment()}\n  `,
+          `\n\n  ${createComment()}\n  `,
+          `\n  ${createComment()}\n\n `,
+        ]),
+      () => random.pick(['\n    ', '\n    ', ` ${createComment()}\n    `]),
+    ]);
+    const lastComma = items.length > 0 && random.integer(2) === 0 ? ',' : '';
+    const beforeComma = (): string => (random.integer(5) === 0 ? createBreak() : '');
+    const body = items.map((item) => createBreak() + item + beforeComma()).join(',');
+    return opening + body + lastComma + createBreak() + closing;
+  }
+
+  const createLine = (): string => {
+    const kind = random.integer(12);
+    const indent = random.pick(['', '', '', '  ']);
+    const end = random.pick(['', '', '  ', ` ${createComment()}`]);
+    if (kind < 6) return indent + createPair(0) + end;
+    if (kind < 8) return `${indent}[${createKeys(3)}]${end}`;
+    if (kind < 9) return `${indent}[[${createKeys(2)}]]${end}`;
+    return kind < 11 ? random.pick(['', '', '  ']) : indent + createComment();
+  };
+  const text =
+    Array.from({ length: random.integer(12) }, createLine).join('\n') + random.pick(['', '\n', '\n', '\n\n']);
+  return random.pick(['', '', '', '\uFEFF']) + (random.integer(4) === 0 ? text.replaceAll('\n', '\r\n') : text);
+}
