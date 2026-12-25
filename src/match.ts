@@ -10,7 +10,8 @@ interface OrderedMatch extends Match {
 }
 
 /**
- * Finds for each new item an equal current one that no other new item uses. `hasComments` tells whether a range of the
+ * Finds for each new item an equal current one that no other new item uses. Items that repeat are found only at the
+ * unchanged ends and at unchanged indices. `hasComments` tells whether a range of the
  * current items contains comments.
  *
  * @throws {TypeError} if a changed part with comments has an item that is still in the new list and that repeats in either list.
@@ -21,33 +22,44 @@ export function matchItems(
   keepsOrder: boolean,
   hasComments: (start: number, end: number) => boolean
 ): (number | undefined)[] {
-  const sources = Array.from<number | undefined>({ length: newContents.length });
-  let start = 0;
-  while (start < sources.length && oldContents[start] === newContents[start]) sources[start] = start++;
-  let [oldEnd, newEnd] = [oldContents.length, newContents.length];
-  while (oldEnd > start && newEnd > start && oldContents[oldEnd - 1] === newContents[newEnd - 1]) {
-    sources[--newEnd] = --oldEnd;
-  }
-
+  const { newEnd, oldEnd, start } = findChange(oldContents, newContents);
   const [oldGroups, newGroups] = [groupByContent(oldContents), groupByContent(newContents)];
-  const isUnclear = oldContents.slice(start, oldEnd).some((content) => {
-    const newCount = newGroups.get(content)?.length ?? 0;
-    return newCount > 0 && newCount + (oldGroups.get(content)?.length ?? 0) > 2;
-  });
+  const isUnique = (content: string): boolean =>
+    oldGroups.get(content)?.length === 1 && newGroups.get(content)?.length === 1;
+  const isUnclear = oldContents.slice(start, oldEnd).some((content) => newGroups.has(content) && !isUnique(content));
   if (isUnclear && hasComments(start, oldEnd)) {
     throw new TypeError(
       'Cannot tell which of several equal elements the comments belong to. Set or delete single elements by their indices instead.'
     );
   }
 
-  const candidates = groupByContent(oldContents.slice(start, oldEnd));
-  const matches = [...groupByContent(newContents.slice(start, newEnd))].flatMap(([content, indices]) =>
-    (candidates.get(content) ?? [])
-      .slice(0, indices.length)
-      .map((source, i) => ({ index: start + (indices[i] as number), source: start + source }))
-  );
+  const matches: Match[] = [];
+  for (let index = start; index < newEnd; index++) {
+    const content = newContents[index] as string;
+    if (isUnique(content)) matches.push({ index, source: oldGroups.get(content)?.[0] as number });
+    else if (oldEnd === newEnd && oldContents[index] === content) matches.push({ index, source: index });
+  }
+  const sources = newContents.map((_, index) => {
+    if (index < start) return index;
+    return index < newEnd ? undefined : index - newEnd + oldEnd;
+  });
   for (const { index, source } of keepsOrder ? findLongestInOrder(matches) : matches) sources[index] = source;
   return sources;
+}
+
+/** Finds what is between the equal items at the start and at the end of both lists. */
+function findChange(
+  oldContents: readonly string[],
+  newContents: readonly string[]
+): { start: number; oldEnd: number; newEnd: number } {
+  let start = 0;
+  while (start < newContents.length && oldContents[start] === newContents[start]) start++;
+  let [oldEnd, newEnd] = [oldContents.length, newContents.length];
+  while (oldEnd > start && newEnd > start && oldContents[oldEnd - 1] === newContents[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+  return { newEnd, oldEnd, start };
 }
 
 /** Finds the longest sequence of matches whose sources ascend. */
@@ -55,7 +67,7 @@ function findLongestInOrder(matches: readonly Match[]): Match[] {
   // For each length, the sequence of that length that ends at the lowest source.
   const ends: OrderedMatch[] = [];
   const sources: number[] = [];
-  for (const match of matches.toSorted((a, b) => a.index - b.index)) {
+  for (const match of matches) {
     const length = countBefore(sources, match.source);
     sources[length] = match.source;
     ends[length] = { ...match, previous: ends[length - 1] };
