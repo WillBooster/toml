@@ -69,14 +69,13 @@ function expectLinearTime<T>(createInput: (size: number) => T, run: (input: T) =
   const size = 5000;
   const [small, large] = [createInput(size), createInput(size * SCALE)];
   run(small);
-  const smallTime = measure(() => {
-    run(small);
-  });
-  const largeTime = measure(() => {
-    run(large);
-  });
-  // Quadratic time would multiply the time by SCALE ** 2. The added milliseconds absorb timer and GC noise.
-  expect(largeTime).toBeLessThan((smallTime + 2) * SCALE * 4);
+  const isLinear = (): boolean => {
+    const [smallTime, largeTime] = [measure(() => run(small)), measure(() => run(large))];
+    // Quadratic time would multiply the time by SCALE ** 2. The added milliseconds absorb timer and GC noise.
+    return largeTime < (smallTime + 2) * SCALE * 4;
+  };
+  // Other processes can slow down some attempts, but quadratic time fails all of them.
+  expect(Array.from({ length: 10 }).some(isLinear)).toBe(true);
 }
 
 /** The fastest of several runs, which other processes disturb the least. */
