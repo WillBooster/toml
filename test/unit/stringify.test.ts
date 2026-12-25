@@ -67,6 +67,7 @@ test.each([
   { a: () => 1 },
   { a: Symbol('a') },
   { a: new Map() },
+  { a: new (class {})() },
   { a: '\uD800' },
   { '\uD800': 1 },
   [],

@@ -38,8 +38,8 @@ export function toData(value: unknown, depth: number): Data {
         // `Array.from` visits the holes that `map` would skip.
         return Array.from(value, (item: unknown) => toData(item, depth + 1));
       }
-      if (Object.prototype.toString.call(value) === '[object Object]') {
-        return toTableData(value as object, depth);
+      if (value !== null && isPlainObject(value)) {
+        return toTableData(value, depth);
       }
     }
   }
@@ -91,6 +91,12 @@ export function nodeToValue(node: Node, integersAsBigInt = false): TomlValue {
     }
   }
   return table;
+}
+
+/** Accepts plain objects of other realms too, whose prototype is another `Object.prototype`. */
+function isPlainObject(value: object): boolean {
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === null || Object.getPrototypeOf(prototype) === null;
 }
 
 function assertWellFormed(text: string): string {
