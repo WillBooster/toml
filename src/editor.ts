@@ -35,7 +35,7 @@ interface Match {
   previous?: Match;
 }
 
-/** Limits the time for finding equal items, without an effect on lists of up to about 1000 items. */
+/** Up to this number of pairs of equal items, the search for unchanged items tries all of them. */
 const MAX_COMPARISONS = 1_000_000;
 
 interface Patch {
@@ -401,7 +401,19 @@ function matchItems(oldContents: readonly string[], newContents: readonly string
     const unused = group.filter((source) => !used.has(source));
     candidates.set(content, unused);
   }
-  return sources.map((source, index) => source ?? candidates.get(newContents[index] as string)?.pop());
+  const filled = sources.map((source, index) => source ?? candidates.get(newContents[index] as string)?.pop());
+  return oldContents.length === newContents.length ? filled : sortEqualItems(filled, newContents);
+}
+
+/** Gives the current items with the same content to the new ones in their order. */
+function sortEqualItems(sources: readonly (number | undefined)[], contents: readonly string[]): (number | undefined)[] {
+  const sorted = [...sources];
+  for (const group of groupByContent(contents).values()) {
+    const indices = group.filter((index) => sources[index] !== undefined);
+    const ordered = indices.map((index) => sources[index] as number).toSorted((a, b) => b - a);
+    for (const [i, index] of indices.entries()) sorted[index] = ordered[i];
+  }
+  return sorted;
 }
 
 /** Finds equal current items for as many new items as possible without changing the order of either. */
@@ -415,12 +427,15 @@ function matchInOrder(oldContents: readonly string[], newContents: readonly stri
   }
 
   const candidates = groupByContent(oldContents.slice(start, oldEnd));
-  const maxShift = Math.ceil(MAX_COMPARISONS / newContents.length);
+  const newItems = newContents.slice(start, newEnd);
+  const pairCount = newItems.reduce((count, content) => count + (candidates.get(content)?.length ?? 0), 0);
+  // Trying more pairs could take quadratic time.
+  const maxShift = pairCount > MAX_COMPARISONS ? Math.ceil(MAX_COMPARISONS / newItems.length) : Infinity;
   // How many new items with the same content came before.
   const ranks = new Map<string, number>();
   // For each length, the matches of that length that end at the lowest current index.
   const matches: Match[] = [];
-  for (const [index, content] of newContents.slice(start, newEnd).entries()) {
+  for (const [index, content] of newItems.entries()) {
     const group = candidates.get(content) ?? [];
     const rank = ranks.get(content) ?? 0;
     ranks.set(content, rank + 1);
