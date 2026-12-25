@@ -80,6 +80,13 @@ f = 3
 `);
 });
 
+test('a table inside is written with its own comments', () => {
+  const { a } = parse('a = { # 1\n  # 2\n  b = 1, # 3\n  # 4\n}\n');
+  const written = '# 1\n\n# 2\nb = 1 # 3\n# 4\n';
+  expect(stringify(a as TomlTable)).toBe(written);
+  expect(stringify(parse(written))).toBe(written);
+});
+
 test('comments keep characters that end a line only in JavaScript', () => {
   const toml = 'a = [\n  # 1\u2028# 2\n  1, # 3\u2029# 4\n]\n';
   expect(stringify(parse(toml))).toBe(toml);

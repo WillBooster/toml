@@ -65,7 +65,7 @@ export function formatTable(table: object, heading: Heading | undefined, style: 
 
   const { foot = '', head = '', opening = '' } = comments ?? {};
   if (!heading) {
-    return [head, stripBlankLine(statements), ...children, foot].filter(Boolean).join(style.eol);
+    return [head + toLine(opening), stripBlankLine(statements), ...children, foot].filter(Boolean).join(style.eol);
   }
   const own = formatOwnPart(heading, head, opening, statements, children.length > 0, style);
   return [own, ...children, foot].filter(Boolean).join(style.eol);
