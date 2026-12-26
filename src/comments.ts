@@ -23,6 +23,7 @@ export interface ContainerComments {
 }
 
 interface ArrayItems {
+  scalars?: Map<unknown, number>;
   objects?: WeakMap<object, number>;
   original?: readonly (TomlValue | undefined)[];
 }
@@ -57,15 +58,21 @@ export function rememberItems(array: TomlValue[], copy?: TomlValue[]): void {
 
   const items: ArrayItems = {};
   comments.items = items;
+  // A dense array of primitives already has a compact index in the parser's scratch array.
+  if (copy && comments.entries.size * 4 >= array.length && array.every((item) => typeof item !== 'object')) {
+    items.original = array;
+    return;
+  }
+  let scalarCount = 0;
   for (const key of comments.entries.keys()) {
     const index = key as number;
     const item = array[index];
-    if (typeof item !== 'object') {
-      items.original = rememberScalars(copy ? array : [...array], items);
-      return;
-    }
-    (items.objects ??= new WeakMap()).set(item, index);
+    if (typeof item === 'object') (items.objects ??= new WeakMap()).set(item, index);
+    else scalarCount++;
   }
+  if (!scalarCount) return;
+  items.scalars = uniqueScalars(array, comments.entries);
+  if (items.scalars.size < scalarCount) items.original = rememberScalars(copy ? array : [...array], items);
 }
 
 // Only a repeated scalar can need its original position. The parser creates a fresh object for each occurrence.
@@ -96,9 +103,8 @@ export function getCurrentComments(container: object): ContainerComments | undef
 function findPositions(
   array: readonly unknown[],
   entries: ContainerComments['entries'],
-  { objects, original }: ArrayItems
+  { objects, original, scalars = original && uniqueScalars(original, entries) }: ArrayItems
 ): Map<EntryComments, number> {
-  const scalars = original && uniqueScalars(original, entries);
   const positions = new Map<EntryComments, number>();
   for (let index = 0; index < array.length; index++) {
     const item = array[index];
@@ -127,7 +133,7 @@ function uniqueScalars(original: readonly unknown[], entries: ContainerComments[
   for (const key of entries.keys()) {
     const index = key as number;
     const value = original[index];
-    if (value !== undefined) indices.set(toIdentity(value), index);
+    if (value !== undefined && typeof value !== 'object') indices.set(toIdentity(value), index);
   }
   for (let index = 0; index < original.length; index++) {
     const identity = toIdentity(original[index]);

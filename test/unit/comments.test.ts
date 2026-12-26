@@ -234,3 +234,14 @@ test.each(['[service.http]', '[[service.http]]'])(
     expect(stringify(table)).toBe('[service]\n# Defaults\n');
   }
 );
+
+test('an uncommented duplicate still makes a sparse comment ambiguous after an edit', () => {
+  const table = parse('a = [1, # first\n{}, 2, 3, 1]');
+  const items = table.a as TomlValue[];
+  const original = stringify(table);
+  expect(original).toContain('# first');
+  items.pop();
+  expect(stringify(table)).not.toContain('# first');
+  items.push(1);
+  expect(stringify(table)).toBe(original);
+});
