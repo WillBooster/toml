@@ -135,7 +135,10 @@ function uniqueScalars(original: readonly unknown[], entries: ContainerComments[
   for (let index = 0; index < original.length; index++) {
     const identity = toIdentity(original[index]);
     const first = indices.get(identity);
-    if (first !== undefined && first !== index) indices.delete(identity);
+    if (first !== undefined && first !== index) {
+      indices.delete(identity);
+      if (indices.size === 0) break;
+    }
   }
   return indices;
 }
