@@ -90,8 +90,7 @@ export function getCurrentComments(container: object): ContainerComments | undef
   const comments = commentsByContainer.get(container);
   if (!comments?.items || !Array.isArray(container)) return comments;
   const array: readonly unknown[] = container;
-  const { objects, original } = comments.items;
-  if (original && isUnchanged(array, original, objects)) return comments;
+  if (isUnchanged(array, comments.items, comments.entries.size)) return comments;
   const positions = findPositions(array, comments.entries, comments.items);
   const entries: ContainerComments['entries'] = new Map();
   for (const [entry, index] of positions) if (index >= 0) entries.set(index, entry);
@@ -116,15 +115,14 @@ function findPositions(
 
 function isUnchanged(
   array: readonly unknown[],
-  original: readonly unknown[],
-  objects?: WeakMap<object, number>
+  { objects, original, scalars }: ArrayItems,
+  entryCount: number
 ): boolean {
-  return (
-    array.length === original.length &&
-    array.every((item, index) =>
-      typeof item === 'object' && item ? objects?.get(item) === index : Object.is(item, original[index])
-    )
-  );
+  if (array.length !== (original?.length ?? entryCount)) return false;
+  return array.every((item, index) => {
+    if (typeof item === 'object' && item) return objects?.get(item) === index;
+    return original ? Object.is(item, original[index]) : scalars?.get(toIdentity(item)) === index;
+  });
 }
 
 function uniqueScalars(original: readonly unknown[], entries: ContainerComments['entries']): Map<unknown, number> {

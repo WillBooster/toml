@@ -94,7 +94,8 @@ function formatTableArray(array: readonly object[], heading: Heading, style: For
   const texts = array.map((item, index) => {
     const entry = comments?.entries.get(index) ?? NO_COMMENTS;
     const lines = index === 0 ? heading.above + toLine(heading.beside) + toLine(comments?.opening ?? '') : '';
-    return formatTable(item, { ...heading, ...entry, above: joinLines([lines, entry.above]) }, style, depth + 1);
+    const above = lines ? joinLines([lines, entry.above]) : entry.above;
+    return formatTable(item, { ...heading, ...entry, above }, style, depth + 1);
   });
   return texts.join(style.eol) + (comments?.end ?? '');
 }
