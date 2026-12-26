@@ -133,7 +133,7 @@ function formatArray(array: readonly unknown[], indent: string, style: FormatSty
     const item: unknown = array[index];
     const entry = comments?.entries.get(index);
     const above = entry?.above ?? '';
-    const hoist = typeof item === 'object' && !Array.isArray(item) ? [above] : undefined;
+    const hoist = isPlainObject(item) ? [above] : undefined;
     const text = formatValue(item, itemIndent, style, depth + 1, hoist);
     const lead = hoist ? joinLines(hoist) : above;
     if (!comments && !lines && !lead) {
