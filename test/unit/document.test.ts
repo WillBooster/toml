@@ -205,6 +205,30 @@ describe('setting an array', () => {
       'a = [0, 2 # 2\n  , 4]\n',
     ],
     [
+      'resizes an array with several items per line',
+      '[tui]\nstatus_line = [\n  "model", "current-dir",\n]',
+      (document) => {
+        document.setIn(['tui', 'status_line'], ['model-with-reasoning', 'current-dir', 'git-branch']);
+      },
+      '[tui]\nstatus_line = [\n  "model-with-reasoning",\n  "current-dir",\n  "git-branch",\n]',
+    ],
+    [
+      'resizes an array whose brackets share lines with items',
+      'status_line = ["model",\n "current-dir"]',
+      (document) => {
+        document.set('status_line', ['model-with-reasoning', 'current-dir', 'git-branch']);
+      },
+      'status_line = [\n "model-with-reasoning",\n "current-dir",\n "git-branch"\n]',
+    ],
+    [
+      'keeps comments around retained items when shrinking a mixed layout',
+      'a = [ # start\n  1, 2, # two\n  # three\n  3, 4] # end',
+      (document) => {
+        document.set('a', [3, 2]);
+      },
+      'a = [ # start\n  # three\n  3,\n  2 # two\n] # end',
+    ],
+    [
       'indents the lines of a new element like the others',
       `a = [\n\t[1],\n]\n`,
       (document) => {
@@ -277,6 +301,12 @@ describe('comments of elements', () => {
     expect(String(document)).toBe(after);
   });
 
+  test('setIn keeps and adds recipient comments in a mixed layout', () => {
+    const document = parseDocument('[age]\r\nrecipients = ["a", "b", # Bob\r\n]');
+    document.setIn(['age', 'recipients'], ['b', 'c', 'a'], { comments: [undefined, 'Carol', 'Alice'] });
+    expect(String(document)).toBe('[age]\r\nrecipients = [\r\n  "b", # Bob\r\n  "c", # Carol\r\n  "a", # Alice\r\n]');
+  });
+
   test('are removed by an empty string', () => {
     expect(
       edit('a = [\n  1, # one\n  2 #\n]', (document) => {
@@ -293,7 +323,7 @@ test.each<[string, (document: TomlDocument) => void, new () => Error]>([
   ['another value in an array of tables', (document) => document.setIn(['r', 0], 1), TypeError],
   ['another value appended to an array of tables', (document) => document.setIn(['r', 1], 1), TypeError],
   [
-    'the deletion of an element in an array with mixed line breaks',
+    'the deletion of an element in an array with a comment before a comma',
     (document) => document.deleteIn(['c', 0]),
     TypeError,
   ],

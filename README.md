@@ -182,8 +182,8 @@ or delete single elements by their indices instead. Setting `comments` in an exi
 `TypeError` too.
 
 Replacing a single item works in every array and inline table. Adding, moving, or deleting items, and setting comments,
-throws `TypeError` unless the brackets and all items are on one line, or the opening bracket, each item with its comma,
-and the closing bracket are on lines of their own.
+put each element of a multiline array on its own line. These edits throw `TypeError` if a line break separates an item
+from its comma. For inline tables, keep everything on one line or give each brace and each item its own line.
 
 An edit that throws leaves the document as it was. Each changed key takes time linear in the length of the text, and so
 does each added, moved, or deleted table, so generate long files with `stringify` instead of adding key by key.
