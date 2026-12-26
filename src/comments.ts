@@ -57,24 +57,22 @@ export function rememberItems(array: TomlValue[], copy?: TomlValue[]): void {
 
   const items: ArrayItems = {};
   comments.items = items;
-  // A dense array of primitives already has a compact index in the parser's scratch array.
-  if (copy && comments.entries.size * 4 >= array.length && array.every((item) => typeof item !== 'object')) {
-    items.original = array;
-    return;
-  }
   let scalarCount = 0;
   for (const key of comments.entries.keys()) {
     const index = key as number;
     const item = array[index];
     if (typeof item === 'object') (items.objects ??= new WeakMap()).set(item, index);
-    else scalarCount++;
+    else if (++scalarCount * 4 >= array.length && copy) {
+      items.original = rememberScalars(array, items);
+      return;
+    }
   }
   if (!scalarCount) return;
   items.scalars = uniqueScalars(array, comments.entries);
   if (items.scalars.size < scalarCount) items.original = rememberScalars(copy ? array : [...array], items);
 }
 
-// Only a repeated scalar can need its original position. The parser creates a fresh object for each occurrence.
+// Reuse the parser's scratch array for dense scalar comments or when repeated values need an exact sequence check.
 function rememberScalars(array: (TomlValue | undefined)[], items: ArrayItems): readonly (TomlValue | undefined)[] {
   for (let index = 0; index < array.length; index++) {
     const item = array[index];
