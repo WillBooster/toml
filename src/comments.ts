@@ -18,8 +18,13 @@ export interface ContainerComments {
   head?: CommentLines;
   /** At the end of the file, separated from the last table. */
   foot?: CommentLines;
-  /** What an array with comments at its elements contained when it was read, to notice later that they moved. */
-  items?: readonly TomlValue[];
+  items?: ArrayItems;
+}
+
+interface ArrayItems {
+  scalars?: Map<unknown, number>;
+  objects?: WeakMap<object, number>;
+  original?: readonly (TomlValue | undefined)[];
 }
 
 export interface EntryComments {
@@ -44,48 +49,106 @@ export function createComments(container: TomlTable | TomlValue[]): ContainerCom
   return comments;
 }
 
-/** Hands the comments of an array to a copy, and remembers what the copy contains. */
-export function moveArrayComments(items: readonly TomlValue[], copy: readonly TomlValue[]): void {
-  const comments = commentsByContainer.get(items);
-  if (!comments) return;
-  commentsByContainer.set(copy, comments);
-  rememberItems(copy, items);
-}
-
-/** `items` is a copy of what the array contains, which is kept only if comments at elements depend on it. */
-export function rememberItems(array: readonly TomlValue[], items: readonly TomlValue[]): void {
+export function rememberItems(array: TomlValue[], copy?: TomlValue[]): void {
   const comments = commentsByContainer.get(array);
-  if (comments && comments.entries.size > 0) comments.items = items;
+  if (!comments) return;
+  if (copy) commentsByContainer.set(copy, comments);
+  if (comments.entries.size === 0) return;
+
+  const items: ArrayItems = {};
+  comments.items = items;
+  let scalarCount = 0;
+  for (const key of comments.entries.keys()) {
+    const index = key as number;
+    const item = array[index];
+    if (typeof item === 'object') (items.objects ??= new WeakMap()).set(item, index);
+    else scalarCount++;
+  }
+  if (!scalarCount) return;
+  if (copy && preferSnapshot(array, scalarCount, comments.entries.size)) {
+    items.original = rememberScalars(array, items);
+    return;
+  }
+  items.scalars = uniqueScalars(array, comments.entries);
+  if (items.scalars.size < scalarCount) items.original = rememberScalars(copy ? array : [...array], items);
 }
 
-/**
- * Returns the comments in a table or array as it is now. Once an array has changed, only the comments of a value that was
- * and is unique in it are left, because equal elements could be mistaken for each other.
- */
+// Estimate four array slots per map entry. A snapshot also needs a weak index for each uncommented object.
+function preferSnapshot(array: readonly TomlValue[], scalarCount: number, entryCount: number): boolean {
+  const budget = scalarCount - array.length / 4;
+  if (budget < 0) return false;
+  if (budget >= array.length - entryCount) return true;
+  let remaining = entryCount - array.length / 4;
+  for (const item of array) if (typeof item === 'object' && --remaining < 0) return false;
+  return true;
+}
+
+// Reuse the parser's scratch array for dense scalar comments or when repeated values need an exact sequence check.
+function rememberScalars(array: (TomlValue | undefined)[], items: ArrayItems): readonly (TomlValue | undefined)[] {
+  for (let index = 0; index < array.length; index++) {
+    const item = array[index];
+    if (typeof item === 'object') {
+      (items.objects ??= new WeakMap()).set(item, index);
+      array[index] = undefined;
+    }
+  }
+  return array;
+}
+
 export function getCurrentComments(container: object): ContainerComments | undefined {
   const comments = commentsByContainer.get(container);
-  const oldItems = comments?.items;
-  if (!oldItems || !Array.isArray(container)) return comments;
-  const items: readonly unknown[] = container;
-  if (items.length === oldItems.length && items.every((item, index) => Object.is(item, oldItems[index]))) {
-    return comments;
-  }
-
-  const identities = oldItems.map(toIdentity);
-  const [oldIndices, indices] = [mapUniqueItems(identities), mapUniqueItems(items.map(toIdentity))];
+  if (!comments?.items || !Array.isArray(container)) return comments;
+  const array: readonly unknown[] = container;
+  if (isUnchanged(array, comments.items, comments.entries.size)) return comments;
+  const positions = findPositions(array, comments.entries, comments.items);
   const entries: ContainerComments['entries'] = new Map();
-  for (const [oldIndex, entry] of comments.entries) {
-    const identity = identities[oldIndex as number];
-    const index = oldIndices.get(identity) === undefined ? undefined : indices.get(identity);
-    if (index !== undefined) entries.set(index, entry);
-  }
+  for (const [entry, index] of positions) if (index >= 0) entries.set(index, entry);
+  if (entries.size === 0 && !comments.opening && !comments.end) return undefined;
   return { ...comments, entries };
 }
 
-/** Maps each item to its index, or to `undefined` if it repeats. */
-function mapUniqueItems(items: readonly unknown[]): Map<unknown, number | undefined> {
-  const indices = new Map<unknown, number | undefined>();
-  for (const [index, item] of items.entries()) indices.set(item, indices.has(item) ? undefined : index);
+function findPositions(
+  array: readonly unknown[],
+  entries: ContainerComments['entries'],
+  { objects, original, scalars = original && uniqueScalars(original, entries) }: ArrayItems
+): Map<EntryComments, number> {
+  const positions = new Map<EntryComments, number>();
+  for (let index = 0; index < array.length; index++) {
+    const item = array[index];
+    const old = typeof item === 'object' && item ? objects?.get(item) : scalars?.get(toIdentity(item));
+    const entry = old === undefined ? undefined : entries.get(old);
+    if (entry) positions.set(entry, positions.has(entry) ? -1 : index);
+  }
+  return positions;
+}
+
+function isUnchanged(
+  array: readonly unknown[],
+  { objects, original, scalars }: ArrayItems,
+  entryCount: number
+): boolean {
+  if (array.length !== (original?.length ?? entryCount)) return false;
+  return array.every((item, index) => {
+    if (typeof item === 'object' && item) return objects?.get(item) === index;
+    return original ? Object.is(item, original[index]) : scalars?.get(toIdentity(item)) === index;
+  });
+}
+
+function uniqueScalars(original: readonly unknown[], entries: ContainerComments['entries']): Map<unknown, number> {
+  const indices = new Map<unknown, number>();
+  for (const key of entries.keys()) {
+    const index = key as number;
+    const value = original[index];
+    if (value !== undefined && typeof value !== 'object') indices.set(toIdentity(value), index);
+  }
+  for (let index = 0; index < original.length; index++) {
+    const identity = toIdentity(original[index]);
+    const first = indices.get(identity);
+    if (first !== undefined && first !== index) {
+      indices.delete(identity);
+      if (indices.size === 0) break;
+    }
+  }
   return indices;
 }
 

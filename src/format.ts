@@ -56,14 +56,11 @@ export function formatTable(table: object, heading: Heading | undefined, style: 
     } else {
       if (above) statements += statements || heading ? above : stripBlankLine(above);
       statements += `${name} = ${formatValue(value, '', style, depth + 1)}`;
-      if (beside) statements += ` ${beside}`;
-      statements += style.eol;
+      statements += formatBeside(beside) + style.eol;
     }
   }
-  const end = comments?.end ?? '';
+  const { end = '', foot = '', head = '', opening = '' } = comments ?? {};
   statements += statements ? end : stripBlankLine(end);
-
-  const { foot = '', head = '', opening = '' } = comments ?? {};
   if (!heading) {
     return [head + toLine(opening), stripBlankLine(statements), ...children, foot].filter(Boolean).join(style.eol);
   }
@@ -97,7 +94,8 @@ function formatTableArray(array: readonly object[], heading: Heading, style: For
   const texts = array.map((item, index) => {
     const entry = comments?.entries.get(index) ?? NO_COMMENTS;
     const lines = index === 0 ? heading.above + toLine(heading.beside) + toLine(comments?.opening ?? '') : '';
-    return formatTable(item, { ...heading, ...entry, above: joinLines([lines, entry.above]) }, style, depth + 1);
+    const above = lines ? joinLines([lines, entry.above]) : entry.above;
+    return formatTable(item, { ...heading, ...entry, above }, style, depth + 1);
   });
   return texts.join(style.eol) + (comments?.end ?? '');
 }
@@ -126,30 +124,32 @@ function formatArray(array: readonly unknown[], indent: string, style: FormatSty
   assertDepth(depth + 1);
   const comments = getCurrentComments(array);
   const itemIndent = indent + INDENT;
-  let hasComments = Boolean(comments?.opening || comments?.end);
-  const texts: string[] = [];
-  const leads: CommentLines[] = [];
-  for (let index = 0; index < array.length; index++) {
-    const above = comments?.entries.get(index)?.above ?? '';
-    const hoist = [above];
-    texts.push(formatValue(array[index], itemIndent, style, depth + 1, hoist));
-    const lead = hoist.length > 1 ? joinLines(hoist) : above;
-    leads.push(lead);
-    if (lead || comments?.entries.get(index)) hasComments = true;
-  }
-  if (!hasComments) {
-    const line = `[${texts.join(', ')}]`;
-    if (line.length <= MAX_ARRAY_LENGTH && !line.includes('\n')) return line;
-    const separator = `,${style.eol}`;
-    return `[${style.eol}${itemIndent}${texts.join(separator + itemIndent)}${separator}${indent}]`;
-  }
-  let lines = '';
-  for (const [index, text] of texts.entries()) {
-    const beside = formatBeside(comments?.entries.get(index)?.beside ?? '');
-    lines += `${indentLines(leads[index] as string, itemIndent)}${itemIndent}${text},${beside}${style.eol}`;
-  }
+  const separator = `,${style.eol}`;
   const opening = `[${formatBeside(comments?.opening ?? '')}${style.eol}`;
-  return `${opening}${lines}${indentLines(comments?.end ?? '', itemIndent)}${indent}]`;
+  let lines = '';
+  const plain: string[] = [];
+  let length = 0;
+  for (let index = 0; index < array.length; index++) {
+    const item: unknown = array[index];
+    const entry = comments?.entries.get(index);
+    const above = entry?.above ?? '';
+    const hoist = isPlainObject(item) ? [above] : undefined;
+    const text = formatValue(item, itemIndent, style, depth + 1, hoist);
+    const lead = hoist ? joinLines(hoist) : above;
+    if (!comments && !lines && !lead) {
+      length += text.length + 2;
+      plain.push(text);
+      continue;
+    }
+    lines += indentLines(lead, itemIndent);
+    lines += `${itemIndent}${text},${formatBeside(entry?.beside ?? '')}${style.eol}`;
+  }
+  if (!comments && !lines && length <= MAX_ARRAY_LENGTH) {
+    const compact = `[${plain.join(', ')}]`;
+    if (!compact.includes('\n')) return compact;
+  }
+  const prefix = plain.length > 0 ? itemIndent + plain.join(separator + itemIndent) + separator : '';
+  return `${opening}${prefix}${lines}${indentLines(comments?.end ?? '', itemIndent)}${indent}]`;
 }
 
 function formatInlineTable(table: object, indent: string, style: FormatStyle, depth: number, hoist?: Hoist): string {
