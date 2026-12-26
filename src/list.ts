@@ -132,10 +132,13 @@ function splitList(text: string, node: ArrayNode | InlineTableNode): List {
 
   const isOnLines = opening.endsWith('\n') || chunks.some(({ afterComma }) => afterComma.endsWith('\n'));
   if (chunks.some(({ beforeComma }) => beforeComma.includes('\n'))) {
-    throw new TypeError('Cannot edit a list with a line break between an item and its comma.');
+    const kind = node.kind === 'array' ? 'array' : 'inline table';
+    throw new TypeError(`Cannot edit the ${kind} at offset ${node.start}. Put each comma on its item's line.`);
   }
   if (node.kind === 'table' && isOnLines && (!opening.endsWith('\n') || chunks.some(({ afterComma }) => !afterComma))) {
-    throw new TypeError('Cannot edit an inline table with mixed line breaks.');
+    throw new TypeError(
+      `Cannot edit the inline table at offset ${node.start}. Use one line or give each brace and item its own line.`
+    );
   }
   return { chunks, isOnLines, opening, tail };
 }
