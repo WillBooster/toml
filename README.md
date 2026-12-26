@@ -181,8 +181,12 @@ stays in the array but repeats before or after the edit, because it is unclear w
 or delete single elements by their indices instead. Setting `comments` in an existing `[[array of tables]]` throws
 `TypeError` too.
 
-Replacing a single item works in every array and inline table. Adding, moving, or deleting items, and setting comments,
-put each element of a multiline array on its own line. These edits throw `TypeError` if a line break separates an item
+When several elements share a line, comments directly above belong to the first element and a trailing comment belongs
+to the last. A comment after the opening bracket stays with the array.
+
+Replacing a single item works in every array and inline table. When an array has a line break between elements or next
+to a bracket, adding, moving, or deleting elements and setting comments put each element on its own line. Line breaks
+inside an element do not count. These edits throw `TypeError` if a line break separates an item
 from its comma. For inline tables, keep everything on one line or give each brace and each item its own line.
 
 An edit that throws leaves the document as it was. Each changed key takes time linear in the length of the text, and so
