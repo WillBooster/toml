@@ -17,10 +17,10 @@ interface Chunk {
   /** Comments that a blank line separates from the item. They stay when the item is deleted. */
   detached: string;
   lead: string;
+  startsLine: boolean;
   text: string;
   beforeComma: string;
   hasComma: boolean;
-  /** The rest of the line, if each item has a line of its own. */
   afterComma: string;
 }
 
@@ -28,18 +28,12 @@ interface List {
   chunks: Chunk[];
   opening: string;
   tail: string;
-  /** Whether each item has a line of its own. Otherwise, the list is on one line, apart from line breaks in items. */
   isOnLines: boolean;
 }
 
 const LINE_REST = /[\t ]*(?:#[^\n]*)?\r?\n/y;
 const LINE_INDENT = /[\t ]*/y;
 
-/**
- * Returns the text of an array or an inline table with other items. Each kept item keeps the comments next to it.
- *
- * @throws {TypeError} if the list is neither on one line nor has lines for its brackets and each item.
- */
 export function rewriteList(
   text: string,
   node: ArrayNode | InlineTableNode,
@@ -49,9 +43,7 @@ export function rewriteList(
   const list = splitList(text, node);
   const indent = getLineIndent(text, node.start);
   const needsLines = list.isOnLines || entries.some((entry) => entry.comment?.trim());
-  const body = needsLines
-    ? writeLines(list.isOnLines ? list : breakLines(list, indent, eol), node, entries, indent + INDENT, eol)
-    : writeLine(list, node, entries, indent);
+  const body = needsLines ? writeLines(list, node, entries, indent, eol) : writeLine(list, node, entries, indent);
   const [opening, closing] = node.kind === 'array' ? '[]' : '{}';
   const isEmptied = list.chunks.length > 0 && entries.length === 0;
   return isEmptied && body.trim() === opening ? `${opening}${closing}` : body + closing;
@@ -75,46 +67,33 @@ function writeLine(
 }
 
 function writeLines(
-  { chunks, opening, tail }: List,
+  { chunks, opening, tail, isOnLines }: List,
   node: ArrayNode | InlineTableNode,
   entries: readonly ListEntry[],
-  defaultIndent: string,
+  indent: string,
   eol: string
 ): string {
-  const itemIndent = getLastLine(chunks[0]?.lead ?? defaultIndent);
+  const firstOnLine = chunks.find((chunk) => chunk.startsLine);
+  const itemIndent = firstOnLine ? getLastLine(firstOnLine.lead) : indent + INDENT;
   // TOML 1.0 allows no comma at the end of an inline table.
-  const hasTrailingComma = chunks.at(-1)?.hasComma ?? node.kind === 'array';
+  const hasTrailingComma = !isOnLines || (chunks.at(-1)?.hasComma ?? node.kind === 'array');
   const { orphans, tailOrphans } = collectOrphans(chunks, entries);
   const pieces = entries.map(({ comment, format, from }, index) => {
     const chunk = from === undefined ? undefined : chunks[from];
-    const lead = chunk?.lead ?? itemIndent;
+    const lead = chunk?.startsLine ? chunk.lead : itemIndent;
     const hasComma = index < entries.length - 1 || hasTrailingComma;
     return (
       (orphans.get(from) ?? '') +
       (chunk?.detached ?? '') +
       lead +
       (format?.(getLastLine(lead)) ?? chunk?.text ?? '') +
-      (hasComma ? `${chunk?.beforeComma ?? ''},` : '') +
-      replaceComment(chunk?.afterComma ?? eol, comment?.trim(), eol)
+      (hasComma ? `${isOnLines ? (chunk?.beforeComma ?? '') : ''},` : '') +
+      replaceComment(chunk?.afterComma || eol, comment?.trim(), eol)
     );
   });
-  return opening + pieces.join('') + tailOrphans + tail;
-}
-
-/** Gives each item of a list on one line a line of its own. */
-function breakLines({ chunks, opening }: List, indent: string, eol: string): List {
-  return {
-    chunks: chunks.map((chunk) => ({
-      ...chunk,
-      afterComma: eol,
-      beforeComma: '',
-      hasComma: true,
-      lead: indent + INDENT,
-    })),
-    isOnLines: true,
-    opening: opening + eol,
-    tail: indent,
-  };
+  const start = opening.endsWith('\n') ? opening : opening + eol;
+  const end = (chunks.at(-1)?.afterComma ?? opening).endsWith('\n') ? tail : indent;
+  return start + pieces.join('') + tailOrphans + end;
 }
 
 /** Returns the end of what belongs to the item before the index, or to the opening bracket. */
@@ -131,6 +110,7 @@ function splitList(text: string, node: ArrayNode | InlineTableNode): List {
   let position = getChunkStart(text, node, 0);
   const opening = text.slice(node.start, position);
   const chunks = (node.kind === 'array' ? node.items : node.statements).map((item): Chunk => {
+    const startsLine = text[position - 1] === '\n';
     const leadLines = text.slice(position, item.start).split('\n');
     const attachedIndex = leadLines.findLastIndex((line, i) => i < leadLines.length - 1 && line.trim() === '') + 1;
     const commaEnd = getCommaEnd(item);
@@ -144,22 +124,20 @@ function splitList(text: string, node: ArrayNode | InlineTableNode): List {
         .join(''),
       hasComma: item.comma !== undefined,
       lead: leadLines.slice(attachedIndex).join('\n'),
+      startsLine,
       text: text.slice(item.start, item.end),
     };
   });
   const tail = text.slice(position, node.end - 1);
 
-  const isOnLines =
-    opening.endsWith('\n') &&
-    chunks.every(({ afterComma, beforeComma }) => afterComma.endsWith('\n') && !beforeComma.includes('\n'));
-  const isOnOneLine = ![
-    opening,
-    tail,
-    ...chunks.flatMap(({ afterComma, beforeComma, detached, lead }) => [detached, lead, beforeComma, afterComma]),
-  ].some((piece) => piece.includes('\n'));
-  if (!isOnLines && !isOnOneLine) {
+  const isOnLines = opening.endsWith('\n') || chunks.some(({ afterComma }) => afterComma.endsWith('\n'));
+  if (chunks.some(({ beforeComma }) => beforeComma.includes('\n'))) {
+    const kind = node.kind === 'array' ? 'array' : 'inline table';
+    throw new TypeError(`Cannot edit the ${kind} at offset ${node.start}. Put each comma on its item's line.`);
+  }
+  if (node.kind === 'table' && isOnLines && (!opening.endsWith('\n') || chunks.some(({ afterComma }) => !afterComma))) {
     throw new TypeError(
-      `Cannot edit the ${node.kind === 'array' ? 'array' : 'inline table'} at offset ${node.start} because of its line breaks. Put it on one line, or put the opening bracket, each item with its comma, and the closing bracket on lines of their own.`
+      `Cannot edit the inline table at offset ${node.start}. Use one line or give each brace and item its own line.`
     );
   }
   return { chunks, isOnLines, opening, tail };
