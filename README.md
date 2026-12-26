@@ -127,9 +127,12 @@ stringify(config);
   is deleted with the key or element. This includes comments above it with a blank line in between, except at the top of
   the file: those stay there.
 - Comments directly below the last key of a table stay at the end of its keys, and those after a blank line at the end of
-  the file stay there.
+  the file stay there. When every key becomes a table header, comments directly below the last key at the end of
+  the file follow the resulting tables.
 - When elements of an array are added, removed, or moved, each unchanged element keeps its comments, unless it repeats in
-  the array before or after the change. Elements that repeat or are replaced lose their comments.
+  the array before or after the change. Elements that repeat or are replaced lose their comments. Values are compared
+  with `Object.is`, so dates, tables, and nested arrays match by identity. Restoring the original sequence restores its
+  comments, including those on repeated values.
 - `stringify` writes its own formatting. It puts the keys of a table before its child tables, and writes inline tables
   and arrays of them with headers. Comments move along, and those without a place in the new form, such as in an inline
   table that is an element among other values, go above the element. Blank lines stay only next to comments.

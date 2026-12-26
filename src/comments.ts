@@ -14,12 +14,17 @@ export interface ContainerComments {
   opening?: string;
   /** Below the last element, or below the last `key = value` of the table. */
   end?: CommentLines;
+  endAtEof?: boolean;
   /** At the top of the file, separated from what follows. */
   head?: CommentLines;
   /** At the end of the file, separated from the last table. */
   foot?: CommentLines;
-  /** What an array with comments at its elements contained when it was read, to notice later that they moved. */
-  items?: readonly TomlValue[];
+  items?: ArrayItems;
+}
+
+interface ArrayItems {
+  objects?: WeakMap<object, number>;
+  original?: readonly (TomlValue | undefined)[];
 }
 
 export interface EntryComments {
@@ -44,48 +49,91 @@ export function createComments(container: TomlTable | TomlValue[]): ContainerCom
   return comments;
 }
 
-/** Hands the comments of an array to a copy, and remembers what the copy contains. */
-export function moveArrayComments(items: readonly TomlValue[], copy: readonly TomlValue[]): void {
-  const comments = commentsByContainer.get(items);
-  if (!comments) return;
-  commentsByContainer.set(copy, comments);
-  rememberItems(copy, items);
-}
-
-/** `items` is a copy of what the array contains, which is kept only if comments at elements depend on it. */
-export function rememberItems(array: readonly TomlValue[], items: readonly TomlValue[]): void {
+export function rememberItems(array: TomlValue[], copy?: TomlValue[]): void {
   const comments = commentsByContainer.get(array);
-  if (comments && comments.entries.size > 0) comments.items = items;
+  if (!comments) return;
+  if (copy) commentsByContainer.set(copy, comments);
+  if (comments.entries.size === 0) return;
+
+  const items: ArrayItems = {};
+  comments.items = items;
+  for (const key of comments.entries.keys()) {
+    const index = key as number;
+    const item = array[index];
+    if (typeof item !== 'object') {
+      items.original = rememberScalars(copy ? array : [...array], items);
+      return;
+    }
+    (items.objects ??= new WeakMap()).set(item, index);
+  }
 }
 
-/**
- * Returns the comments in a table or array as it is now. Once an array has changed, only the comments of a value that was
- * and is unique in it are left, because equal elements could be mistaken for each other.
- */
+// Only a repeated scalar can need its original position. The parser creates a fresh object for each occurrence.
+function rememberScalars(array: (TomlValue | undefined)[], items: ArrayItems): readonly (TomlValue | undefined)[] {
+  for (let index = 0; index < array.length; index++) {
+    const item = array[index];
+    if (typeof item === 'object') {
+      (items.objects ??= new WeakMap()).set(item, index);
+      array[index] = undefined;
+    }
+  }
+  return array;
+}
+
 export function getCurrentComments(container: object): ContainerComments | undefined {
   const comments = commentsByContainer.get(container);
-  const oldItems = comments?.items;
-  if (!oldItems || !Array.isArray(container)) return comments;
-  const items: readonly unknown[] = container;
-  if (items.length === oldItems.length && items.every((item, index) => Object.is(item, oldItems[index]))) {
-    return comments;
-  }
-
-  const identities = oldItems.map(toIdentity);
-  const [oldIndices, indices] = [mapUniqueItems(identities), mapUniqueItems(items.map(toIdentity))];
+  if (!comments?.items || !Array.isArray(container)) return comments;
+  const array: readonly unknown[] = container;
+  const { objects, original } = comments.items;
+  if (original && isUnchanged(array, original, objects)) return comments;
+  const positions = findPositions(array, comments.entries, comments.items);
   const entries: ContainerComments['entries'] = new Map();
-  for (const [oldIndex, entry] of comments.entries) {
-    const identity = identities[oldIndex as number];
-    const index = oldIndices.get(identity) === undefined ? undefined : indices.get(identity);
-    if (index !== undefined) entries.set(index, entry);
-  }
+  for (const [entry, index] of positions) if (index >= 0) entries.set(index, entry);
+  if (entries.size === 0 && !comments.opening && !comments.end) return undefined;
   return { ...comments, entries };
 }
 
-/** Maps each item to its index, or to `undefined` if it repeats. */
-function mapUniqueItems(items: readonly unknown[]): Map<unknown, number | undefined> {
-  const indices = new Map<unknown, number | undefined>();
-  for (const [index, item] of items.entries()) indices.set(item, indices.has(item) ? undefined : index);
+function findPositions(
+  array: readonly unknown[],
+  entries: ContainerComments['entries'],
+  { objects, original }: ArrayItems
+): Map<EntryComments, number> {
+  const scalars = original && uniqueScalars(original, entries);
+  const positions = new Map<EntryComments, number>();
+  for (let index = 0; index < array.length; index++) {
+    const item = array[index];
+    const old = typeof item === 'object' && item ? objects?.get(item) : scalars?.get(toIdentity(item));
+    const entry = old === undefined ? undefined : entries.get(old);
+    if (entry) positions.set(entry, positions.has(entry) ? -1 : index);
+  }
+  return positions;
+}
+
+function isUnchanged(
+  array: readonly unknown[],
+  original: readonly unknown[],
+  objects?: WeakMap<object, number>
+): boolean {
+  return (
+    array.length === original.length &&
+    array.every((item, index) =>
+      typeof item === 'object' && item ? objects?.get(item) === index : Object.is(item, original[index])
+    )
+  );
+}
+
+function uniqueScalars(original: readonly unknown[], entries: ContainerComments['entries']): Map<unknown, number> {
+  const indices = new Map<unknown, number>();
+  for (const key of entries.keys()) {
+    const index = key as number;
+    const value = original[index];
+    if (value !== undefined) indices.set(toIdentity(value), index);
+  }
+  for (let index = 0; index < original.length; index++) {
+    const identity = toIdentity(original[index]);
+    const first = indices.get(identity);
+    if (first !== undefined && first !== index) indices.delete(identity);
+  }
   return indices;
 }
 

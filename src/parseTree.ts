@@ -1,6 +1,6 @@
 /* oxlint-disable unicorn/prefer-code-point -- All comparisons are with ASCII characters, for which `charCodeAt` is faster. */
 import type { ContainerComments } from './comments.js';
-import { createComments, getComments, moveArrayComments, rememberItems, stripBlankLine } from './comments.js';
+import { createComments, getComments, rememberItems, stripBlankLine } from './comments.js';
 import type { TomlTable, TomlValue } from './data.js';
 import { MAX_DEPTH, setProperty } from './data.js';
 import type { TomlParseError } from './error.js';
@@ -81,7 +81,7 @@ class Parser extends Scanner {
       throw this.createError('Invalid lone surrogate', this.text.search(/\p{Surrogate}/u));
     }
     this.#parseLines(root, root, root.body as Section, this.text.length);
-    for (const array of this.#tableArrays) if (getComments(array)) rememberItems(array, [...array]);
+    for (const array of this.#tableArrays) rememberItems(array);
   }
 
   parseAppended(root: BlockTableNode, start: number): void {
@@ -156,7 +156,9 @@ class Parser extends Scanner {
   #splitEnd(table: BlockTableNode, lead: string, isEnd: boolean): string {
     const blankLine = lead.indexOf('\n\n');
     if (lead.startsWith('\n') || (blankLine === -1 && !isEnd)) return stripBlankLine(lead);
-    this.#getComments(table.value).end = blankLine === -1 ? lead : lead.slice(0, blankLine + 1);
+    const comments = this.#getComments(table.value);
+    comments.endAtEof = isEnd;
+    comments.end = blankLine === -1 ? lead : lead.slice(0, blankLine + 1);
     return blankLine === -1 ? '' : lead.slice(blankLine + 2);
   }
 
@@ -399,7 +401,7 @@ class Parser extends Scanner {
     }
     // Engines reserve space for many more elements while an array grows.
     const result = [...values];
-    if (this.#hasComments) moveArrayComments(values, result);
+    if (this.#hasComments) rememberItems(values, result);
     return result;
   }
 

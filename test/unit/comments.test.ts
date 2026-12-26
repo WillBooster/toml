@@ -161,3 +161,67 @@ function negateA(table: TomlTable): void {
 function reverseA(table: TomlTable): void {
   (table.a as TomlValue[]).reverse();
 }
+
+test('trailing comments follow dotted keys and inline tables promoted to headers', () => {
+  const table = parse(`a.b = 1 # value
+c = [ # list
+  { # table
+    start = 07:30, # time
+  }, # element
+  # end
+] # key
+# last
+
+# footer`);
+  const written = `[a]
+b = 1 # value
+
+# key
+# list
+# table
+[[c]] # element
+start = 07:30:00 # time
+# end
+# last
+
+# footer
+`;
+  expect(stringify(table)).toBe(written);
+  expect(stringify(parse(written))).toBe(written);
+});
+
+test('only an unchanged sequence keeps comments on repeated scalars', () => {
+  const source = 'a = [\n  nan, # first\n  nan,\n  {},\n  0, # zero\n  -0.0, # negative\n]\n';
+  const table = parse(source);
+  const items = table.a as TomlValue[];
+  const original = items[2] as TomlTable;
+  expect(stringify(table)).toBe(source);
+  items[2] = {};
+  expect(stringify(table)).toBe(source.replace(' # first', ''));
+  items[2] = original;
+  expect(stringify(table)).toBe(source);
+  items.reverse();
+  expect(stringify(table)).toBe('a = [\n  -0.0, # negative\n  0, # zero\n  {},\n  nan,\n  nan,\n]\n');
+});
+
+test('dates and tables match by identity, including after a second edit', () => {
+  const table = parse('a = [1979-05-27, # date\n1979-05-27, {}, # table\n{}]');
+  const items = table.a as TomlValue[];
+  const date = items[0] as TomlValue;
+  items.reverse();
+  const written = 'a = [\n  {},\n  {}, # table\n  1979-05-27,\n  1979-05-27, # date\n]\n';
+  expect(stringify(table)).toBe(written);
+  items.push(date, date);
+  expect(stringify(table)).not.toContain('# date');
+  items.length = 4;
+  expect(stringify(table)).toBe(written);
+});
+
+test('a unique NaN keeps its comment until duplicated', () => {
+  const table = parse('a = [nan, # unique\n1]');
+  const items = table.a as TomlValue[];
+  items.reverse();
+  expect(stringify(table)).toBe('a = [\n  1,\n  nan, # unique\n]\n');
+  items.push(Number.NaN);
+  expect(stringify(table)).toBe('a = [1, nan, nan]\n');
+});
