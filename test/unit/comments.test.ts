@@ -162,7 +162,7 @@ function reverseA(table: TomlTable): void {
   (table.a as TomlValue[]).reverse();
 }
 
-test('trailing comments follow dotted keys and inline tables promoted to headers', () => {
+test('comments around dotted keys and inline tables stay in scope when written with headers', () => {
   const table = parse(`a.b = 1 # value
 c = [ # list
   { # table
@@ -173,7 +173,9 @@ c = [ # list
 # last
 
 # footer`);
-  const written = `[a]
+  const written = `# last
+
+[a]
 b = 1 # value
 
 # key
@@ -182,7 +184,6 @@ b = 1 # value
 [[c]] # element
 start = 07:30:00 # time
 # end
-# last
 
 # footer
 `;
@@ -226,14 +227,11 @@ test('a unique NaN keeps its comment until duplicated', () => {
   expect(stringify(table)).toBe('a = [1, nan, nan]\n');
 });
 
-test.each(['[service.http]', '[[service.http]]'])(
-  'a comment below the parent of %s stays with the parent',
-  (header) => {
-    const table = parse(stringify(parse(`${header}\nport = 80\n\n[service]\n# Defaults\n`)));
-    delete (table.service as TomlTable).http;
-    expect(stringify(table)).toBe('[service]\n# Defaults\n');
-  }
-);
+test.each(['', '[dependencies]\n'])('a commented-out sibling stays in its original table under %j', (header) => {
+  const source = `${header}serde = { version = "1" }\n# tokio = "1"\n`;
+  const written = stringify(parse(source));
+  expect(parse(written.replace('# tokio', 'tokio'))).toEqual(parse(source.replace('# tokio', 'tokio')));
+});
 
 test('an uncommented duplicate still makes a sparse comment ambiguous after an edit', () => {
   const table = parse('a = [1, # first\n{}, 2, 3, 1]');

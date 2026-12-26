@@ -59,9 +59,8 @@ export function formatTable(table: object, heading: Heading | undefined, style: 
       statements += formatBeside(beside) + style.eol;
     }
   }
-  const { end = '', endAfterAssignmentAtEof, foot = '', head = '', opening = '' } = comments ?? {};
-  if (endAfterAssignmentAtEof && !statements && children.length > 0) children[children.length - 1] += end;
-  else statements += statements ? end : stripBlankLine(end);
+  const { end = '', foot = '', head = '', opening = '' } = comments ?? {};
+  statements += statements ? end : stripBlankLine(end);
   if (!heading) {
     return [head + toLine(opening), stripBlankLine(statements), ...children, foot].filter(Boolean).join(style.eol);
   }
