@@ -126,9 +126,10 @@ stringify(config);
 - A comment on the same line as a key, table, or element, or above it, stays there when the value of the key changes, and
   is deleted with the key or element. This includes comments above it with a blank line in between, except at the top of
   the file: those stay there.
-- Comments directly below the last key of a table stay at the end of its keys, and those after a blank line at the end of
-  the file stay there. When every key becomes a child table header, comments below the last key precede those
-  headers so that a commented-out setting still belongs to its original table.
+- Comments directly below the last key stay with its table when the file ends there or a blank line follows them.
+  When every key becomes a child table header, these comments precede the headers so that a commented-out setting
+  stays in its original table. Without a blank line before the next header, comments move with that header.
+  Comments separated from the last table by a blank line at the end of the file stay at the end.
 - When elements of an array are added, removed, or moved, each unchanged element keeps its comments, unless it repeats in
   the array before or after the change. Elements that repeat or are replaced lose their comments. Values are compared
   with `Object.is`, so dates, tables, and nested arrays match by identity. Restoring the original sequence restores its
