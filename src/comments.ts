@@ -14,7 +14,7 @@ export interface ContainerComments {
   opening?: string;
   /** Below the last element, or below the last `key = value` of the table. */
   end?: CommentLines;
-  endAtEof?: boolean;
+  endAfterAssignmentAtEof?: boolean;
   /** At the top of the file, separated from what follows. */
   head?: CommentLines;
   /** At the end of the file, separated from the last table. */

@@ -100,6 +100,7 @@ class Parser extends Scanner {
     let table = firstTable;
     let section = firstSection;
     let isFirst = true;
+    let afterAssignment = false;
     let leadStart = this.position;
     while (true) {
       this.skipWhitespace();
@@ -121,13 +122,14 @@ class Parser extends Scanner {
       const isHeader = code === OPENING_BRACKET;
       let above = lead;
       if (lead && isFirst) above = this.#splitHead(root, lead, isEnd);
-      else if (lead && (isHeader || isEnd)) above = this.#splitEnd(table, lead, isEnd);
+      else if (lead && (isHeader || isEnd)) above = this.#splitEnd(table, lead, isEnd, afterAssignment);
       if (isEnd) {
         if (above) this.#getComments(root.value).foot = above;
         return;
       }
 
       isFirst = false;
+      afterAssignment = !isHeader;
       if (isHeader) {
         table = this.#parseHeader(root, leadStart);
         section = table.body as Section;
@@ -153,11 +155,11 @@ class Parser extends Scanner {
   }
 
   /** Stores the comments directly below the content of the table, and returns those of the header or the end below them. */
-  #splitEnd(table: BlockTableNode, lead: string, isEnd: boolean): string {
+  #splitEnd(table: BlockTableNode, lead: string, isEnd: boolean, afterAssignment: boolean): string {
     const blankLine = lead.indexOf('\n\n');
     if (lead.startsWith('\n') || (blankLine === -1 && !isEnd)) return stripBlankLine(lead);
     const comments = this.#getComments(table.value);
-    comments.endAtEof = isEnd;
+    comments.endAfterAssignmentAtEof = isEnd && afterAssignment;
     comments.end = blankLine === -1 ? lead : lead.slice(0, blankLine + 1);
     return blankLine === -1 ? '' : lead.slice(blankLine + 2);
   }

@@ -225,3 +225,12 @@ test('a unique NaN keeps its comment until duplicated', () => {
   items.push(Number.NaN);
   expect(stringify(table)).toBe('a = [1, nan, nan]\n');
 });
+
+test.each(['[service.http]', '[[service.http]]'])(
+  'a comment below the parent of %s stays with the parent',
+  (header) => {
+    const table = parse(stringify(parse(`${header}\nport = 80\n\n[service]\n# Defaults\n`)));
+    delete (table.service as TomlTable).http;
+    expect(stringify(table)).toBe('[service]\n# Defaults\n');
+  }
+);
