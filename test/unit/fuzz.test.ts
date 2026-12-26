@@ -144,7 +144,7 @@ test(
   () => {
     const random = createRandom(7);
     for (let i = 0; i < CASE_COUNT / 2; i++) {
-      const toml = createToml(random, false);
+      const toml = createToml(random, true);
       if (!tryParse(toml)) continue;
       const editor = new Editor(toml, parseTree(toml));
       for (let count = 0; count < 3; count++) {

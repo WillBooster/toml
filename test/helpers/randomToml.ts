@@ -27,10 +27,6 @@ const SCALARS = [
   '1979-05-27T07:32:00.123456-07:00',
 ];
 
-/**
- * Returns TOML that uses every kind of layout. It can be invalid because keys and headers may repeat. Edits reject lists
- * with mixed line breaks.
- */
 export function createToml(random: Random, hasMixedLists: boolean): string {
   let commentCount = 0;
   const createComment = (): string => `# comment ${commentCount++}.`;
