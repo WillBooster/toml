@@ -62,14 +62,25 @@ export function rememberItems(array: TomlValue[], copy?: TomlValue[]): void {
     const index = key as number;
     const item = array[index];
     if (typeof item === 'object') (items.objects ??= new WeakMap()).set(item, index);
-    else if (++scalarCount * 4 >= array.length && copy) {
-      items.original = rememberScalars(array, items);
-      return;
-    }
+    else scalarCount++;
   }
   if (!scalarCount) return;
+  if (copy && preferSnapshot(array, scalarCount, comments.entries.size)) {
+    items.original = rememberScalars(array, items);
+    return;
+  }
   items.scalars = uniqueScalars(array, comments.entries);
   if (items.scalars.size < scalarCount) items.original = rememberScalars(copy ? array : [...array], items);
+}
+
+// Estimate four array slots per map entry. A snapshot also needs a weak index for each uncommented object.
+function preferSnapshot(array: readonly TomlValue[], scalarCount: number, entryCount: number): boolean {
+  const budget = scalarCount - array.length / 4;
+  if (budget < 0) return false;
+  if (budget >= array.length - entryCount) return true;
+  let remaining = entryCount - array.length / 4;
+  for (const item of array) if (typeof item === 'object' && --remaining < 0) return false;
+  return true;
 }
 
 // Reuse the parser's scratch array for dense scalar comments or when repeated values need an exact sequence check.
